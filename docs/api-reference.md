@@ -149,12 +149,12 @@ deploy(projectId, { mode }):
 | `GET /api/status` | store 快照 + 面板自身地址 |
 | `GET /api/jobs?limit=` | `{ jobs[] }` |
 | `GET /api/jobs/<releaseId>` | `{ releaseId, events[], summary }`；未知 release 返回 404 |
-| `GET /api/reports?projectId=` | `{ reports[] }` |
+| `GET /api/reports?projectId=` | `{ reports[] }`，每项含 `title`（Markdown 首行标题）与 `kind`（`report` / `permissions`） |
 | `GET /api/reports/<projectId>/<releaseId>` | `{ projectId, releaseId, markdown }`；`?format=md` 返回纯文本 |
 | `GET /api/permissions/<projectId>/<releaseId>` | 同上，但返回权限与系统变更记录；不存在时 404 |
 | `POST /api/confirm` | body `{ projectId, releaseId?, sandbox? }`（`sandbox`: `keep`/`remove`/`''`）→ 确认部署并处置沙箱 |
 
-`client.js` 在 DSH Web GUI 里注册的"部署"页面读同一套 API，可通过 `localStorage['dsh-deploy-dashboard']` 改基地址。
+`client.js` 在 DSH Web GUI 里注册的"部署"页面读同一套 API，可通过 `localStorage['dsh-deploy-dashboard']` 改基地址。打开文档时优先调用 `ctx.sidebarRight.openTab('browser', { params: { url } })`，在右侧边栏浏览器里就地打开；该服务不可用（例如 Web profile 未启用 `@deepseek-ai/dsh-client-ui-sidebar-browser`）时回退到新窗口。
 
 ## 模块接口（二次开发）
 

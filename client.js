@@ -15,12 +15,16 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-deploy-plugin'
     const PANEL_ID = 'deploy'
     const DEFAULT_API = 'http://127.0.0.1:7317'
+    /** The Client context, so the page can reach other sidebar services. */
+    let hostCtx = null
 
     const TEXT = {
       'zh': {
         panel: '部署',
         title: '部署面板',
         refresh: '刷新',
+        openInSidebar: '在侧边栏浏览器中打开',
+        docName: '文档名称',
         connected: '已连接',
         offline: '面板未启动',
         jobs: '任务',
@@ -46,6 +50,8 @@ window.__ModuleLoader__.load({
         panel: 'Deploy',
         title: 'Deployment',
         refresh: 'Refresh',
+        openInSidebar: 'Open in sidebar browser',
+        docName: 'Document',
         connected: 'connected',
         offline: 'dashboard offline',
         jobs: 'Jobs',
@@ -232,6 +238,44 @@ window.__ModuleLoader__.load({
       return DEFAULT_API
     }
 
+    /**
+     * \u4f18\u5148\u5728 DSH \u53f3\u4fa7\u8fb9\u680f\u7684\u5185\u7f6e\u6d4f\u89c8\u5668 tab \u91cc\u6253\u5f00\u9875\u9762\uff1b
+     * \u6ca1\u6709\u8be5\u670d\u52a1\u65f6\u624d\u9000\u56de\u65b0\u7a97\u53e3\u3002
+     * \u670d\u52a1\u540d\u662f `sidebarRight`\uff08@deepseek-ai/dsh-client-ui-sidebar-right\uff09\uff0c
+     * tab \u79cd\u7c7b `browser` \u7531 @deepseek-ai/dsh-client-ui-sidebar-browser \u63d0\u4f9b\u3002
+     */
+    function sidebarRight() {
+      const ctx = hostCtx
+      if (!ctx) return null
+      try {
+        if (typeof ctx.get === 'function') {
+          const service = ctx.get('sidebarRight')
+          if (service) return service
+        }
+      } catch { /* fall through */ }
+      try {
+        return ctx.sidebarRight || null
+      } catch {
+        return null
+      }
+    }
+
+    function openInSidebar(url) {
+      const service = sidebarRight()
+      try {
+        if (service && typeof service.openTab === 'function') {
+          service.openTab('browser', { params: { url }, revealIfOpened: true })
+          return true
+        }
+      } catch { /* fall through to a normal window */ }
+      try {
+        window.open(url, '_blank', 'noopener,noreferrer')
+        return false
+      } catch {
+        return false
+      }
+    }
+
     function useJson(path, deps) {
       const [state, setState] = React.useState({ loading: true, data: null, error: '' })
       React.useEffect(() => {
@@ -271,6 +315,16 @@ window.__ModuleLoader__.load({
       const [jobId, setJobId] = React.useState('')
       const [reportKey, setReportKey] = React.useState('')
       const state = useJson('/api/state')
+
+      // \u9ed8\u8ba4\u884c\u4e3a\uff1a\u9996\u6b21\u6253\u5f00\u9762\u677f\u65f6\uff0c\u628a\u5b8c\u6574\u9762\u677f\u9875\u9762\u653e\u8fdb\u4fa7\u8fb9\u680f\u6d4f\u89c8\u5668 tab\uff08\u6bcf\u4e2a\u4f1a\u8bdd\u53ea\u5f00\u4e00\u6b21\uff09\u3002
+      React.useEffect(() => {
+        const key = 'dsh-deploy-sidebar-opened'
+        try {
+          if (window.sessionStorage.getItem(key)) return
+          window.sessionStorage.setItem(key, '1')
+        } catch { /* ignore */ }
+        openInSidebar(apiBase() + '/')
+      }, [])
 
       const data = state.data || { overview: {}, jobs: [], projects: [], servers: [], history: [], reports: [] }
       const ov = data.overview || data.counts || {}
@@ -312,6 +366,8 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dp-badge ' + (state.error ? 'dp-bad' : 'dp-dim') },
           state.error ? t.offline : t.connected + ' · ' + fmtTime(data.generatedAt)),
         h('div', { className: 'dp-spacer' }),
+        h('button', { className: 'dp-btn', onClick: () => openInSidebar(apiBase() + '/') },
+          t.openInSidebar || '\u5728\u4fa7\u8fb9\u680f\u6d4f\u89c8\u5668\u4e2d\u6253\u5f00'),
         h('button', { className: 'dp-btn', onClick: () => window.location.reload() }, t.refresh))
 
       const cardRow = h('div', { className: 'dp-cards' },
@@ -391,11 +447,22 @@ window.__ModuleLoader__.load({
                 className: reportKey === key ? 'on' : '',
                 onClick: () => setReportKey(key),
               },
-                h('div', { className: 'dp-mono' }, report.releaseId),
-                h('div', { className: 'dp-dim dp-mono' }, report.projectId + ' · ' + fmtTime(report.updatedAt)),
-              h('div', { className: 'dp-dim dp-mono' },
-                h('a', { href: apiBase() + '/api/reports/' + encodeURIComponent(report.projectId) + '/' + encodeURIComponent(report.releaseId) + '?format=md', target: '_blank', rel: 'noreferrer', style: { marginRight: '8px' } }, '\u62a5\u544a'),
-                h('a', { href: apiBase() + '/api/permissions/' + encodeURIComponent(report.projectId) + '/' + encodeURIComponent(report.releaseId) + '?format=md', target: '_blank', rel: 'noreferrer' }, '\u6743\u9650')))
+                h('div', { className: 'dp-mono' }, report.title || report.releaseId),
+                h('div', { className: 'dp-dim dp-mono' }, report.releaseId + ' · ' + report.projectId + ' · ' + fmtTime(report.updatedAt)),
+                h('div', { className: 'dp-dim dp-mono' },
+                  ['report', 'permissions'].map(kind => h('a', {
+                    key: kind,
+                    href: apiBase() + (kind === 'permissions' ? '/api/permissions/' : '/api/reports/') +
+                      encodeURIComponent(report.projectId) + '/' + encodeURIComponent(report.releaseId) + '?format=md',
+                    rel: 'noreferrer',
+                    style: { marginRight: '8px' },
+                    onClick: event => {
+                      // \u70b9\u201c\u539f\u6587\u201d\u4e5f\u8d70\u4fa7\u8fb9\u680f\u6d4f\u89c8\u5668\uff0c\u4e0d\u518d\u5f39\u65b0\u7a97\u53e3\u3002
+                      if (event) event.preventDefault()
+                      openInSidebar(apiBase() + (kind === 'permissions' ? '/api/permissions/' : '/api/reports/') +
+                        encodeURIComponent(report.projectId) + '/' + encodeURIComponent(report.releaseId) + '?format=md')
+                    },
+                  }, kind === 'permissions' ? '\u6743\u9650' : '\u62a5\u544a'))))
             }))
           : h('div', { className: 'dp-empty' }, t.emptyReports)
 
@@ -445,6 +512,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'layout'],
       apply(ctx) {
+        hostCtx = ctx
         const t = pickLocale(ctx)
         const store = typeof ctx.slots.createStore === 'function' ? ctx.slots.createStore({}) : undefined
 

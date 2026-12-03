@@ -51,6 +51,9 @@ export interface ReportInput {
 export interface ReportSummary {
     projectId: string;
     releaseId: string;
+    /** Document heading (first `# ` line), so the panel can list documents by name. */
+    title: string;
+    kind: 'report' | 'permissions';
     path: string;
     size: number;
     updatedAt: string;

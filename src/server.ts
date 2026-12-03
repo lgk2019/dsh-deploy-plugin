@@ -269,11 +269,14 @@ function renderJob(job){
 function openJob(id){ api('/api/jobs/'+encodeURIComponent(id)).then(function(job){ S.job=job; q('p-jobs').innerHTML=jobsHtml(); }).catch(function(e){ toast(e.message,false); }); }
 
 function docsHtml(kind){
-  var reports = (S.state.reports||[]).filter(function(r){ return kind==='perms' ? /permissions\\.md$/.test(r.path) : !/permissions\\.md$/.test(r.path); });
+  var reports = (S.state.reports||[]).filter(function(r){
+    var isPerm = r.kind ? r.kind==='permissions' : /permissions\\.md$/.test(r.path);
+    return kind==='perms' ? isPerm : !isPerm;
+  });
   if(!reports.length) return '<div class="card"><div class="empty">还没有'+(kind==='perms'?'权限文档':'部署报告')+'。</div></div>';
-  var list = '<div class="card"><h2>文档（'+reports.length+'）</h2><div class="body" style="padding:0"><table><thead><tr><th>时间</th><th>项目</th><th>版本</th><th>大小</th><th></th></tr></thead><tbody>'+
-    reports.map(function(r){ return '<tr><td class="mono">'+fmt(r.updatedAt)+'</td><td>'+esc(r.projectId)+'</td><td class="mono">'+esc(r.releaseId)+'</td><td class="muted">'+Math.round(r.size/1024)+' KB</td>'+
-      '<td><button class="sm" onclick="openDoc(\\''+kind+'\\',\\''+esc(r.projectId)+'\\',\\''+esc(r.releaseId)+'\\')">查看</button> <a href="/api/'+(kind==='perms'?'permissions':'reports')+'/'+encodeURIComponent(r.projectId)+'/'+encodeURIComponent(r.releaseId)+'?format=md" target="_blank">原文</a></td></tr>'; }).join('')+
+  var list = '<div class="card"><h2>文档（'+reports.length+'）</h2><div class="body" style="padding:0"><table><thead><tr><th>文档名称</th><th>时间</th><th>项目</th><th>版本</th><th>大小</th><th></th></tr></thead><tbody>'+
+    reports.map(function(r){ return '<tr><td>'+esc(r.title||r.releaseId)+(r.kind==='permissions'||/permissions\\.md$/.test(r.path)?' <span class="muted">权限</span>':'')+'</td><td class="mono">'+fmt(r.updatedAt)+'</td><td>'+esc(r.projectId)+'</td><td class="mono">'+esc(r.releaseId)+'</td><td class="muted">'+Math.round(r.size/1024)+' KB</td>'+
+      '<td><button class="sm" onclick="openDoc(\\''+kind+'\\',\\''+esc(r.projectId)+'\\',\\''+esc(r.releaseId)+'\\')">查看</button> <a href="/api/'+(kind==='perms'?'permissions':'reports')+'/'+encodeURIComponent(r.projectId)+'/'+encodeURIComponent(r.releaseId)+'?format=md" target="_blank" rel="noreferrer">原文</a></td></tr>'; }).join('')+
     '</tbody></table></div></div>';
   var detail = '<div class="card"><h2>内容</h2><div class="body">'+(S.doc? '<div class="md">'+mdToHtml(S.doc)+'</div>' : '<div class="empty">点击“查看”渲染 Markdown</div>')+'</div></div>';
   return '<div class="grid2">'+list+detail+'</div>';

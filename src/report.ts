@@ -1,6 +1,6 @@
 /** Deployment reports and permission documents: Markdown written next to the store and shown in the Web panel. */
 
-import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { mask } from './crypto.ts'
 import type { ProjectConfig, ReleaseRecord, ServerConfig, StepResult } from './types.ts'
@@ -45,9 +45,29 @@ export interface ReportInput {
 export interface ReportSummary {
   projectId: string
   releaseId: string
+  /** Document heading (first `# ` line), so the panel can list documents by name. */
+  title: string
+  kind: 'report' | 'permissions'
   path: string
   size: number
   updatedAt: string
+}
+
+/** Read only the head of a Markdown file and pull out its H1. */
+async function readHeading(path: string): Promise<string> {
+  let handle
+  try {
+    handle = await open(path, 'r')
+    const buffer = Buffer.alloc(1024)
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+    const text = buffer.subarray(0, bytesRead).toString('utf8')
+    const line = text.split('\n').find(row => /^#\s+\S/.test(row.trim()))
+    return line ? line.trim().replace(/^#\s+/, '').trim() : ''
+  } catch {
+    return ''
+  } finally {
+    await handle?.close().catch(() => undefined)
+  }
 }
 
 function fence(text: string): string {
@@ -498,7 +518,17 @@ export class ReportStore {
         const path = join(this.dir, project, file)
         try {
           const info = await stat(path)
-          rows.push({ projectId: project, releaseId: file.replace(/-permissions\.md$|\.md$/, ''), path, size: info.size, updatedAt: info.mtime.toISOString() })
+          const kind: 'report' | 'permissions' = /-permissions\.md$/.test(file) ? 'permissions' : 'report'
+          const title = await readHeading(path)
+          rows.push({
+            projectId: project,
+            releaseId: file.replace(/-permissions\.md$|\.md$/, ''),
+            title: title || (kind === 'permissions' ? '权限与系统变更记录' : '部署报告'),
+            kind,
+            path,
+            size: info.size,
+            updatedAt: info.mtime.toISOString(),
+          })
         } catch {
           /* raced */
         }
