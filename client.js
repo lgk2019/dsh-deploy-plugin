@@ -47,6 +47,7 @@ window.__ModuleLoader__.load({
         recent: '最近部署',
         docs: '文档',
         content: '内容',
+        cancelView: '取消查看',
         docName: '文档名称',
         time: '时间',
         project: '项目',
@@ -100,6 +101,7 @@ window.__ModuleLoader__.load({
         recent: 'Recent deploys',
         docs: 'Documents',
         content: 'Content',
+        cancelView: 'Close preview',
         docName: 'Document',
         time: 'Time',
         project: 'Project',
@@ -207,9 +209,14 @@ window.__ModuleLoader__.load({
 .dp td.doc-acts{white-space:nowrap;text-align:right}
 .dp td.doc-acts a{margin-left:8px;color:var(--acc);text-decoration:none}
 .dp .badge{display:inline-block;border-radius:10px;padding:0 8px;font-size:11px;border:1px solid var(--line)}
-.dp .badge.ok{color:#28c76f;border-color:#28c76f}
-.dp .badge.wait{color:#f0a30a;border-color:#f0a30a}
+.dp .badge.ok{color:#28c76f;border-color:#28c76f}.dp .badge.wait{color:#f0a30a;border-color:#f0a30a}
 .dp .badge.bad{color:#ff5c5c;border-color:#ff5c5c}
+.dp .card h2{display:flex;align-items:center;gap:8px}
+.dp .card h2 .sp{flex:1}
+.dp .split{display:flex;gap:14px;align-items:flex-start}
+.dp .split>.card{flex:1 1 0;min-width:0;margin-bottom:0}
+.dp .split table{font-size:11.5px}
+.dp .split td.doc-name{width:auto;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dp .empty{color:var(--dim);text-align:center;padding:22px}
 .dp .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
 .dp .kv{display:grid;grid-template-columns:96px 1fr;gap:4px 10px;font-size:12px}
@@ -302,9 +309,17 @@ window.__ModuleLoader__.load({
     }
 
     function badge(status) {
-      const cls = status === 'active' ? 'ok' : status === 'awaiting_confirm' ? 'wait' : 'bad'
-      const label = status === 'active' ? '已上线' : status === 'awaiting_confirm' ? '待确认'
-        : status === 'rolled_back' ? '已回滚' : status === 'failed' ? '失败' : status
+      // 任务状态用 success，发布状态用 active；两者都算“绿色成功”
+      const okSet = status === 'active' || status === 'success' || status === 'ok'
+      const waitSet = status === 'awaiting_confirm' || status === 'building' || status === 'running'
+      const cls = okSet ? 'ok' : waitSet ? 'wait' : 'bad'
+      const label = status === 'active' ? '已上线'
+        : status === 'success' ? '成功'
+          : status === 'awaiting_confirm' ? '待确认'
+            : status === 'building' ? '部署中'
+              : status === 'running' ? '执行中'
+                : status === 'rolled_back' ? '已回滚'
+                  : status === 'failed' ? '失败' : status
       return h('span', { className: 'badge ' + cls }, label)
     }
 
@@ -337,8 +352,21 @@ window.__ModuleLoader__.load({
 
     function Card(props) {
       return h('div', { className: 'card' },
-        props.title ? h('h2', null, props.title) : null,
+        props.title
+          ? h('h2', null, h('span', null, props.title), props.actions ? h('span', { className: 'sp' }) : null, props.actions || null)
+          : null,
         h('div', { className: 'body', style: props.flush ? { padding: 0 } : undefined }, props.children))
+    }
+
+    // 文档列表 + 内容：未查看时表格占满整行；点“查看”后左右各一半，右栏右上角「取消查看」收起
+    function DocPane(props) {
+      const table = h(DocTable, { t: props.t, title: props.title, rows: props.rows, onView: props.onView })
+      if (!props.doc) return table
+      const detail = h(Card, {
+        title: props.t.content,
+        actions: h('button', { className: 'sm', onClick: props.onClose }, props.t.cancelView)
+      }, h('div', { className: 'md', dangerouslySetInnerHTML: { __html: mdToHtml(props.doc) } }))
+      return h('div', { className: 'split' }, table, detail)
     }
 
     function DocTable(props) {
@@ -470,6 +498,7 @@ window.__ModuleLoader__.load({
       const [tab, setTab] = React.useState('overview')
       const [jobId, setJobId] = React.useState('')
       const [doc, setDoc] = React.useState('')
+      const [docKind, setDocKind] = React.useState(null)
       const [note, setNote] = React.useState('')
       const state = useJson('/api/state')
       const jobState = useJson(jobId ? '/api/jobs/' + encodeURIComponent(jobId) : '/api/jobs?limit=1')
@@ -502,7 +531,12 @@ window.__ModuleLoader__.load({
           encodeURIComponent(row.projectId) + '/' + encodeURIComponent(row.releaseId) + '?format=md'
         fetch(url)
           .then(r => r.text())
-          .then(text => { setDoc(text); setTab(row.kind === 'permissions' ? 'perms' : 'reports') })
+          .then(text => {
+            const kind = row.kind === 'permissions' ? 'perms' : 'reports'
+            setDoc(text)
+            setDocKind(kind)
+            setTab(kind)
+          })
           .catch(error => flash(error.message))
       }
 
@@ -528,13 +562,17 @@ window.__ModuleLoader__.load({
         onPick: id => setJobId(id)
       })
       else if (tab === 'reports') {
-        body = h('div', null,
-          h(DocTable, { t, title: t.docs, rows: reports, onView: viewDoc }),
-          h(Card, { title: t.content }, doc ? h('div', { className: 'md', dangerouslySetInnerHTML: { __html: mdToHtml(doc) } }) : h('div', { className: 'empty' }, t.pick)))
+        body = h(DocPane, {
+          t, title: t.docs, rows: reports, onView: viewDoc,
+          doc: docKind === 'reports' ? doc : null,
+          onClose: () => { setDoc(null); setDocKind(null) }
+        })
       } else if (tab === 'perms') {
-        body = h('div', null,
-          h(DocTable, { t, title: t.docs, rows: perms, onView: viewDoc }),
-          h(Card, { title: t.content }, doc ? h('div', { className: 'md', dangerouslySetInnerHTML: { __html: mdToHtml(doc) } }) : h('div', { className: 'empty' }, t.pick)))
+        body = h(DocPane, {
+          t, title: t.docs, rows: perms, onView: viewDoc,
+          doc: docKind === 'perms' ? doc : null,
+          onClose: () => { setDoc(null); setDocKind(null) }
+        })
       } else if (tab === 'projects') body = h(Projects, { t, projects: data.projects || [] })
       else body = h(Servers, { t, servers: data.servers || [] })
 
