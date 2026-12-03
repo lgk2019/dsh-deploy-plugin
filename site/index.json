@@ -27,7 +27,7 @@
           "source": {
             "type": "git",
             "url": "https://github.com/lgk2019/dsh-deploy-plugin",
-            "commit": "1de22f9f84f212a5439d810e2f82d2b4c6c58b71"
+            "commit": "047c9044269633af613ad4b9575413d702d43600"
           },
           "engines": {
             "dsh": ">=0.2.2-rc.5 <0.3.0 || >=0.2.3-alpha.3 <0.3.0"
