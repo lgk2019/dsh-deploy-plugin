@@ -8,8 +8,8 @@
 
 | 项目 | 值 |
 | --- | --- |
-| Git 版本标签 | **`v1.3.1`**（当前版本） |
-| 包版本（`package.json` / 市场索引） | `1.3.1` |
+| Git 版本标签 | **`v1.3.2`**（当前版本） |
+| 包版本（`package.json` / 市场索引） | `1.3.2` |
 | 适用 DSH | `0.2.2-rc.5` 至 `0.2.3-alpha.x` 系列（`>=0.2.2-rc.5 <0.3.0 \|\| >=0.2.3-alpha.3 <0.3.0`） |
 | 许可证 | MIT |
 
@@ -44,7 +44,7 @@ dsh plugin --profile <name> add github:lgk2019/dsh-deploy-plugin
 如需锁定到某个版本标签，避免后续推送改变运行内容：
 
 ```sh
-dsh plugin --profile <name> add github:lgk2019/dsh-deploy-plugin#v1.3.1
+dsh plugin --profile <name> add github:lgk2019/dsh-deploy-plugin#v1.3.2
 ```
 
 ### 方式 B：从插件市场安装
