@@ -1,248 +1,144 @@
 /**
- * DSH Web GUI half of dsh-deploy-plugin.
+ * dsh-deploy-plugin —— DSH 客户端页面（Web）。
  *
- * Plain JS in the lazy-CJS factory form: it registers a full page into the
- * `main` slot plus its sidebar button, and reads the plugin's loopback
- * dashboard API. No bundler is involved, so this file is shipped as-is.
+ * 入口点放在对话页面顶部（会话头部的 utilities 区），点击后由
+ * `ctx.layout.selectPanel('deploy')` 切到本插件注册的全局面板，再点一次返回对话。
+ * 页面布局与本地面板（lib/server.ts 生成的 HTML）保持一致：同一套 KPI 卡片、
+ * 标签页与表格结构，只是数据通过 loopback HTTP API 取回。
  */
-
 window.__ModuleLoader__.load({
   id: 'dsh-deploy-plugin',
   factory(require) {
     const React = require('react')
     const h = React.createElement
 
-    const NS = 'dsh-deploy-plugin'
-    const PANEL_ID = 'deploy'
     const DEFAULT_API = 'http://127.0.0.1:7317'
-    /** The Client context, so the page can reach other sidebar services. */
-    let hostCtx = null
+    const STORAGE_KEY = 'dsh-deploy-dashboard'
+    const PANEL_ID = 'deploy'
 
     const TEXT = {
-      'zh': {
+      zh: {
         panel: '部署',
         title: '部署面板',
         refresh: '刷新',
-        openInSidebar: '在侧边栏浏览器中打开',
-        docName: '文档名称',
-        connected: '已连接',
-        offline: '面板未启动',
-        jobs: '任务',
-        projects: '项目',
-        reports: '部署报告',
+        openInBrowser: '在浏览器打开',
+        updated: '最后更新',
+        connecting: '连接中…',
         servers: '服务器',
-        running: '进行中',
-        history: '历史任务',
-        emptyJobs: '还没有部署记录。',
-        emptyReports: '部署成功后会自动生成报告。',
-        selectJob: '选择左侧一个任务查看步骤与日志',
-        selectReport: '选择左侧一份报告查看',
+        projects: '项目',
+        releases: '版本记录',
+        pending: '待确认',
+        reports: '报告',
+        perms: '权限文档',
+        tabOverview: '概览',
+        tabHistory: '部署历史',
+        tabTasks: '任务进度',
+        tabReports: '部署报告',
+        tabPerms: '权限文档',
+        tabProjects: '项目',
+        tabServers: '服务器',
+        awaiting: '待确认的部署',
+        confirm: '确认部署完成',
+        later: '稍后',
+        keepSandbox: '保留沙箱',
+        removeSandbox: '清除并确认',
+        confirmed: '已确认部署完成',
+        confirmFailed: '确认失败',
+        recent: '最近部署',
+        docs: '文档',
+        content: '内容',
+        docName: '文档名称',
+        time: '时间',
+        project: '项目',
+        version: '版本',
+        size: '大小',
+        actions: '操作',
+        view: '查看',
+        raw: '原文',
+        pick: '点击“查看”渲染 Markdown',
+        emptyJobs: '还没有部署记录，先在会话里执行一次部署。',
+        emptyPick: '选择左侧一个任务查看步骤与日志',
+        noDocs: '还没有文档。',
         steps: '步骤',
         logs: '日志',
-        current: '当前版本',
-        mode: '源码方式',
+        status: '状态',
+        path: '部署路径',
+        port: '端口',
+        services: '服务单元',
+        health: '健康检查',
+        source: '源码方式',
         buildOn: '构建位置',
-        remotePath: '远端路径',
-        envKeys: '环境变量键',
-        hint: '面板地址可在插件的 dashboardPort 配置中修改。',
+        sandbox: '沙箱'
       },
-      'en': {
+      en: {
         panel: 'Deploy',
-        title: 'Deployment',
+        title: 'Deploy panel',
         refresh: 'Refresh',
-        openInSidebar: 'Open in sidebar browser',
-        docName: 'Document',
-        connected: 'connected',
-        offline: 'dashboard offline',
-        jobs: 'Jobs',
-        projects: 'Projects',
-        reports: 'Reports',
+        openInBrowser: 'Open in browser',
+        updated: 'Updated',
+        connecting: 'Connecting…',
         servers: 'Servers',
-        running: 'running',
-        history: 'history',
-        emptyJobs: 'No deployments yet.',
-        emptyReports: 'A report is written after each deploy.',
-        selectJob: 'Pick a job to see steps and logs',
-        selectReport: 'Pick a report to read it',
+        projects: 'Projects',
+        releases: 'Releases',
+        pending: 'Pending',
+        reports: 'Reports',
+        perms: 'Permissions',
+        tabOverview: 'Overview',
+        tabHistory: 'History',
+        tabTasks: 'Progress',
+        tabReports: 'Reports',
+        tabPerms: 'Permissions',
+        tabProjects: 'Projects',
+        tabServers: 'Servers',
+        awaiting: 'Waiting for confirmation',
+        confirm: 'Confirm deploy',
+        later: 'Later',
+        keepSandbox: 'Keep sandbox',
+        removeSandbox: 'Remove & confirm',
+        confirmed: 'Deploy confirmed',
+        confirmFailed: 'Confirm failed',
+        recent: 'Recent deploys',
+        docs: 'Documents',
+        content: 'Content',
+        docName: 'Document',
+        time: 'Time',
+        project: 'Project',
+        version: 'Version',
+        size: 'Size',
+        actions: 'Actions',
+        view: 'View',
+        raw: 'Raw',
+        pick: 'Click “View” to render the Markdown',
+        emptyJobs: 'No deploy yet. Run one from the conversation.',
+        emptyPick: 'Pick a task to see its steps and logs',
+        noDocs: 'No document yet.',
         steps: 'Steps',
         logs: 'Logs',
-        current: 'Active release',
-        mode: 'Source',
+        status: 'Status',
+        path: 'Path',
+        port: 'Port',
+        services: 'Services',
+        health: 'Health',
+        source: 'Source',
         buildOn: 'Build',
-        remotePath: 'Remote path',
-        envKeys: 'Env keys',
-        hint: 'Change the port in the plugin dashboardPort setting.',
-      },
-    }
-
-    function pickLocale(ctx) {
-      try {
-        const locale = ctx?.locale?.get?.() ?? ctx?.locale?.current
-        if (typeof locale === 'string' && TEXT[locale]) return TEXT[locale]
-      } catch { /* fall through */ }
-      return TEXT.zh
-    }
-
-    const CSS = `
-      .dp-root { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 40px; height: 100%; overflow: auto;
-        color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); box-sizing: border-box; }
-      .dp-head { display: flex; align-items: center; gap: 10px; }
-      .dp-title { font-size: 15px; font-weight: 600; }
-      .dp-badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l3);
-        color: var(--dsw-alias-label-tertiary); white-space: nowrap; }
-      .dp-spacer { flex: 1; }
-      .dp-btn { background: transparent; color: var(--dsw-alias-label-secondary); border: 1px solid var(--dsw-alias-border-l3);
-        border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
-      .dp-btn:hover { background: var(--dsw-alias-interactive-bg-hover); }
-      .dp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
-      .dp-card { border: 1px solid var(--dsw-alias-border-l3); border-radius: 8px; padding: 8px 10px; }
-      .dp-card .k { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
-      .dp-card .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-      .dp-tabs { display: flex; gap: 4px; }
-      .dp-tab { padding: 4px 10px; border-radius: 6px; font-size: 13px; cursor: pointer; color: var(--dsw-alias-label-tertiary); }
-      .dp-tab.on { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-active); }
-      .dp-cols { display: grid; grid-template-columns: minmax(240px, 340px) 1fr; gap: 12px; min-height: 0; }
-      .dp-panel { border: 1px solid var(--dsw-alias-border-l3); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
-      .dp-panel > h2 { margin: 0; padding: 8px 10px; font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-tertiary);
-        border-bottom: 1px solid var(--dsw-alias-border-l3); }
-      .dp-list { list-style: none; margin: 0; padding: 0; overflow: auto; max-height: 56vh; }
-      .dp-list li { padding: 8px 10px; border-bottom: 1px solid var(--dsw-alias-border-l3); cursor: pointer; }
-      .dp-list li:hover { background: var(--dsw-alias-interactive-bg-hover); }
-      .dp-list li.on { background: var(--dsw-alias-interactive-bg-active); }
-      .dp-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-      .dp-dim { color: var(--dsw-alias-label-tertiary); }
-      .dp-ok { color: var(--dsw-alias-state-business-primary); }
-      .dp-bad { color: var(--dsw-alias-state-error-primary); }
-      .dp-steps { padding: 6px 10px; overflow: auto; max-height: 30vh; }
-      .dp-step { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; }
-      .dp-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dsw-alias-label-tertiary); flex: none; }
-      .dp-dot.ok { background: var(--dsw-alias-state-business-primary); }
-      .dp-dot.bad { background: var(--dsw-alias-state-error-primary); }
-      .dp-pre { margin: 0; padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; overflow: auto; max-height: 32vh;
-        color: var(--dsw-alias-label-secondary); }
-      .dp-empty { padding: 18px 10px; text-align: center; color: var(--dsw-alias-label-tertiary); font-size: 13px; }
-      .dp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-      .dp-table th, .dp-table td { text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--dsw-alias-border-l3); vertical-align: top; }
-      .dp-table th { color: var(--dsw-alias-label-tertiary); font-weight: 500; }
-      .dp-md { padding: 10px 14px; overflow: auto; max-height: 56vh; font-size: 13px; line-height: 1.6; }
-      .dp-md h1 { font-size: 17px; margin: 6px 0 10px; }
-      .dp-md h2 { font-size: 14px; margin: 14px 0 6px; color: var(--dsw-alias-label-secondary); }
-      .dp-md code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
-      .dp-md pre { overflow: auto; padding: 8px; border-radius: 6px; background: var(--dsw-alias-bg-skeleton); }
-      .dp-md table { border-collapse: collapse; }
-      .dp-md th, .dp-md td { border: 1px solid var(--dsw-alias-border-l3); padding: 4px 8px; }
-      .dp-err { padding: 10px; color: var(--dsw-alias-state-error-primary); font-size: 13px; }
-    `
-
-    let styleInjected = false
-    function ensureStyle() {
-      if (styleInjected) return
-      styleInjected = true
-      try {
-        const style = document.createElement('style')
-        style.setAttribute('data-dsh-deploy-plugin', '1')
-        style.textContent = CSS
-        document.head.appendChild(style)
-      } catch { /* headless render */ }
-    }
-
-    function fmtTime(value) {
-      if (!value) return '-'
-      const date = new Date(value)
-      return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString()
-    }
-
-    function statusClass(status) {
-      if (status === 'success' || status === 'active') return 'dp-ok'
-      if (status === 'failed' || status === 'rolled_back') return 'dp-bad'
-      return 'dp-dim'
-    }
-
-    function statusText(status, t) {
-      const map = { success: '✓', active: '●', failed: '✗', rolled_back: '↩', running: '…', building: '…' }
-      return map[status] ? map[status] + ' ' + status : (status || '-')
-    }
-
-    /** Minimal Markdown → HTML for the report view (headings, tables, fences, lists). */
-    function mdToHtml(source) {
-      const lines = String(source || '').split(/\r?\n/)
-      const out = []
-      let inCode = false
-      let inList = false
-      let table = []
-
-      const inline = (text) => text
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-        .replace(/`([^`]+)`/g, '<code>$1</code>')
-
-      const flushTable = () => {
-        if (!table.length) return
-        let html = '<table>'
-        table.forEach((row, index) => {
-          if (index === 1) return
-          const cells = row.replace(/^\||\|$/g, '').split('|')
-          html += '<tr>'
-          cells.forEach((cell) => {
-            const tag = index === 0 ? 'th' : 'td'
-            html += '<' + tag + '>' + inline(cell.trim()) + '</' + tag + '>'
-          })
-          html += '</tr>'
-        })
-        html += '</table>'
-        out.push(html)
-        table = []
+        sandbox: 'Sandbox'
       }
-
-      for (const line of lines) {
-        if (/^```/.test(line)) {
-          flushTable()
-          if (inList) { out.push('</ul>'); inList = false }
-          out.push(inCode ? '</code></pre>' : '<pre><code>')
-          inCode = !inCode
-          continue
-        }
-        if (inCode) { out.push(line.replace(/&/g, '&amp;').replace(/</g, '&lt;')); continue }
-        if (/^\|/.test(line)) { table.push(line); continue }
-        flushTable()
-        const heading = /^(#{1,6})\s+(.*)$/.exec(line)
-        if (heading) {
-          if (inList) { out.push('</ul>'); inList = false }
-          const level = heading[1].length
-          out.push('<h' + level + '>' + inline(heading[2]) + '</h' + level + '>')
-          continue
-        }
-        if (/^---+$/.test(line.trim())) { out.push('<hr />'); continue }
-        if (/^>\s?/.test(line)) { out.push('<blockquote>' + inline(line.replace(/^>\s?/, '')) + '</blockquote>'); continue }
-        if (/^\s*[-*]\s+/.test(line)) {
-          if (!inList) { out.push('<ul>'); inList = true }
-          out.push('<li>' + inline(line.replace(/^\s*[-*]\s+/, '')) + '</li>')
-          continue
-        }
-        if (inList) { out.push('</ul>'); inList = false }
-        if (!line.trim()) continue
-        out.push('<p>' + inline(line) + '</p>')
-      }
-      flushTable()
-      if (inList) out.push('</ul>')
-      if (inCode) out.push('</code></pre>')
-      return out.join('')
     }
 
     function apiBase() {
       try {
-        const stored = window.localStorage.getItem('dsh-deploy-dashboard')
+        const stored = window.localStorage.getItem(STORAGE_KEY)
         if (stored) return stored.replace(/\/$/, '')
       } catch { /* ignore */ }
       return DEFAULT_API
     }
 
     /**
-     * 优先在 DSH 右侧边栏的内置浏览器 tab 里打开页面；没有该服务时才退回新窗口。
-     * 服务名是 `sidebarRight`（@deepseek-ai/dsh-client-ui-sidebar-right），
+     * 优先用 DSH 内置浏览器（右侧边栏的 browser tab）打开；没有该能力才退回系统浏览器。
+     * 服务名 `sidebarRight` 由 @deepseek-ai/dsh-client-ui-sidebar-right 提供，
      * tab 种类 `browser` 由 @deepseek-ai/dsh-client-ui-sidebar-browser 提供。
      */
+    let hostCtx = null
     function sidebarRight() {
       const ctx = hostCtx
       if (!ctx) return null
@@ -252,21 +148,17 @@ window.__ModuleLoader__.load({
           if (service) return service
         }
       } catch { /* fall through */ }
-      try {
-        return ctx.sidebarRight || null
-      } catch {
-        return null
-      }
+      try { return ctx.sidebarRight || null } catch { return null }
     }
 
-    function openInSidebar(url) {
+    function openInBrowser(url) {
       const service = sidebarRight()
       try {
         if (service && typeof service.openTab === 'function') {
           service.openTab('browser', { params: { url }, revealIfOpened: true })
           return true
         }
-      } catch { /* fall through to a normal window */ }
+      } catch { /* fall through to the system browser */ }
       try {
         window.open(url, '_blank', 'noopener,noreferrer')
         return false
@@ -275,261 +167,445 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function useJson(path, deps) {
+    function ensureStyle() {
+      const id = 'dsh-deploy-style'
+      if (document.getElementById(id)) return
+      const style = document.createElement('style')
+      style.id = id
+      style.textContent = `
+.dp{--bg:var(--dsw-alias-bg-base,#0b0d12);--card:var(--dsw-alias-bg-elevated,#12151c);--line:var(--dsw-alias-border-subtle,#232833);--fg:var(--dsw-alias-text-primary,#e6e9f0);--dim:var(--dsw-alias-text-secondary,#8b93a7);--acc:var(--dsw-alias-accent,#4c8dff);
+  position:absolute;inset:0;overflow:auto;background:var(--bg);color:var(--fg);font:13px/1.55 -apple-system,"Segoe UI",system-ui,sans-serif;padding:16px 18px 28px}
+.dp *{box-sizing:border-box}
+.dp h1{font-size:15px;margin:0;font-weight:600}
+.dp h2{font-size:13px;margin:0;padding:10px 14px;border-bottom:1px solid var(--line);font-weight:600;color:var(--fg)}
+.dp .hdr{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.dp .dot{width:7px;height:7px;border-radius:50%;background:#28c76f;display:inline-block;margin:0 6px 0 10px}
+.dp .ts{color:var(--dim);font-size:12px}
+.dp .grow{flex:1}
+.dp button{font:inherit;cursor:pointer;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:4px 10px}
+.dp button:hover{border-color:var(--acc)}
+.dp button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.dp button.sm{padding:2px 8px;font-size:12px}
+.dp .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.dp .kpi{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.dp .kpi .k{color:var(--dim);font-size:12px}
+.dp .kpi .v{font-size:22px;font-weight:600;line-height:1.2}
+.dp .kpi .s{color:var(--dim);font-size:11px}
+.dp .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:14px;flex-wrap:wrap}
+.dp .tab{padding:7px 12px;color:var(--dim);cursor:pointer;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;display:flex;align-items:center;gap:6px}
+.dp .tab:hover{color:var(--fg)}
+.dp .tab.on{color:var(--fg);border-bottom-color:var(--acc)}
+.dp .tab .n{background:var(--line);border-radius:10px;padding:0 6px;font-size:11px}
+.dp .card{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:14px}
+.dp .body{padding:12px 14px}
+.dp table{width:100%;border-collapse:collapse;font-size:12px}
+.dp th{text-align:left;color:var(--dim);font-weight:500;padding:8px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+.dp td{padding:7px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+.dp tr:last-child td{border-bottom:0}
+.dp td.mono,.dp .mono{font-family:Consolas,ui-monospace,monospace;font-size:11.5px;color:var(--dim)}
+.dp td.doc-name{max-width:272px;white-space:normal;word-break:break-word;line-height:1.35}
+.dp td.doc-acts{white-space:nowrap;text-align:right}
+.dp td.doc-acts a{margin-left:8px;color:var(--acc);text-decoration:none}
+.dp .badge{display:inline-block;border-radius:10px;padding:0 8px;font-size:11px;border:1px solid var(--line)}
+.dp .badge.ok{color:#28c76f;border-color:#28c76f}
+.dp .badge.wait{color:#f0a30a;border-color:#f0a30a}
+.dp .badge.bad{color:#ff5c5c;border-color:#ff5c5c}
+.dp .empty{color:var(--dim);text-align:center;padding:22px}
+.dp .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.dp .kv{display:grid;grid-template-columns:96px 1fr;gap:4px 10px;font-size:12px}
+.dp .kv .k{color:var(--dim)}
+.dp pre{background:#0a0c11;border:1px solid var(--line);border-radius:6px;padding:10px;overflow:auto;font-size:11.5px;max-height:320px;margin:0}
+.dp .md{font-size:12.5px}
+.dp .md h1{font-size:15px;margin:16px 0 8px}
+.dp .md h2{font-size:13.5px;margin:14px 0 8px;border:0;padding:0;color:var(--fg)}
+.dp .md table{margin:8px 0}
+.dp .md code{background:#0a0c11;padding:1px 4px;border-radius:4px;font-size:11.5px}
+.dp .md pre code{background:0 0;padding:0}
+.dp .md blockquote{margin:8px 0;padding:6px 10px;border-left:2px solid var(--acc);color:var(--dim)}
+.dp .toast{position:fixed;right:18px;bottom:18px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:12px}
+.dp .err{background:#2a1418;border:1px solid #6b2630;color:#ffb3ba;border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:12px}
+`
+      document.head.appendChild(style)
+    }
+
+    function useJson(path) {
       const [state, setState] = React.useState({ loading: true, data: null, error: '' })
       React.useEffect(() => {
         let alive = true
         const tick = () => {
           fetch(apiBase() + path)
-            .then(response => (response.ok ? response.json() : Promise.reject(new Error('HTTP ' + response.status))))
+            .then(r => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
             .then(data => { if (alive) setState({ loading: false, data, error: '' }) })
             .catch(error => { if (alive) setState({ loading: false, data: null, error: String(error.message || error) }) })
         }
         tick()
-        const timer = setInterval(tick, 2000)
+        const timer = setInterval(tick, 2500)
         return () => { alive = false; clearInterval(timer) }
-      }, deps || [path])
+      }, [path])
       return state
     }
 
-    function ErrorBoundary(props) {
-      const [error, setError] = React.useState('')
-      if (error) {
-        return h('div', { className: 'dp-root' },
-          h('div', { className: 'dp-err' }, '\u90e8\u7f72\u9762\u677f\u6e32\u67d3\u5931\u8d25\uff1a', error),
-          h('button', { className: 'dp-btn', onClick: () => setError('') }, '\u91cd\u8bd5'))
+    function esc(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+    }
+
+    function mdToHtml(markdown) {
+      const lines = String(markdown || '').split(/\r?\n/)
+      const out = []
+      let inCode = false
+      let inTable = false
+      let list = null
+      const inline = text => esc(text)
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      const closeList = () => { if (list) { out.push('</' + list + '>'); list = null } }
+      const closeTable = () => { if (inTable) { out.push('</table>'); inTable = false } }
+      for (const raw of lines) {
+        if (/^```/.test(raw)) {
+          if (inCode) { out.push('</code></pre>'); inCode = false } else { closeList(); closeTable(); out.push('<pre><code>'); inCode = true }
+          continue
+        }
+        if (inCode) { out.push(esc(raw) + '\n'); continue }
+        if (/^\s*$/.test(raw)) { closeList(); closeTable(); continue }
+        const heading = raw.match(/^(#{1,4})\s+(.*)$/)
+        if (heading) { closeList(); closeTable(); const level = heading[1].length; out.push('<h' + level + '>' + inline(heading[2]) + '</h' + level + '>'); continue }
+        if (/^\s*\|/.test(raw)) {
+          const cells = raw.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
+          if (cells.every(c => /^:?-{2,}:?$/.test(c))) continue
+          if (!inTable) { closeList(); out.push('<table>'); inTable = true }
+          const tag = cells.some(c => c === '') && out.filter(l => l.startsWith('<tr')).length === 0 ? 'th' : 'td'
+          out.push('<tr>' + cells.map(c => '<' + tag + '>' + inline(c) + '</' + tag + '>').join('') + '</tr>')
+          continue
+        }
+        closeTable()
+        const item = raw.match(/^\s*[-*]\s+(.*)$/)
+        if (item) {
+          if (list !== 'ul') { closeList(); out.push('<ul>'); list = 'ul' }
+          out.push('<li>' + inline(item[1]) + '</li>')
+          continue
+        }
+        const ordered = raw.match(/^\s*\d+[.)]\s+(.*)$/)
+        if (ordered) {
+          if (list !== 'ol') { closeList(); out.push('<ol>'); list = 'ol' }
+          out.push('<li>' + inline(ordered[1]) + '</li>')
+          continue
+        }
+        closeList()
+        if (/^>\s?/.test(raw)) { out.push('<blockquote>' + inline(raw.replace(/^>\s?/, '')) + '</blockquote>'); continue }
+        out.push('<p>' + inline(raw) + '</p>')
       }
-      try {
-        return props.children()
-      } catch (caught) {
-        setError(String(caught && caught.message || caught))
-        return null
-      }
+      closeList(); closeTable()
+      if (inCode) out.push('</code></pre>')
+      return out.join('\n')
+    }
+
+    function badge(status) {
+      const cls = status === 'active' ? 'ok' : status === 'awaiting_confirm' ? 'wait' : 'bad'
+      const label = status === 'active' ? '已上线' : status === 'awaiting_confirm' ? '待确认'
+        : status === 'rolled_back' ? '已回滚' : status === 'failed' ? '失败' : status
+      return h('span', { className: 'badge ' + cls }, label)
+    }
+
+    function Kpis(props) {
+      const ov = props.overview || {}
+      const cells = [
+        [props.t.servers, ov.servers, 'SSH 目标'],
+        [props.t.projects, ov.projects, '已登记部署配置'],
+        [props.t.releases, ov.releases, '含历史与回滚'],
+        [props.t.pending, ov.awaitingConfirm, '等待人工点击确认'],
+        [props.t.reports, ov.reports, 'Markdown 部署报告'],
+        [props.t.perms, ov.permissions, '系统级变更记录']
+      ]
+      return h('div', { className: 'kpis' }, cells.map(([label, value, sub], index) =>
+        h('div', { className: 'kpi', key: index },
+          h('div', { className: 'k' }, label),
+          h('div', { className: 'v' }, String(value == null ? 0 : value)),
+          h('div', { className: 's' }, sub))))
+    }
+
+    function Tabs(props) {
+      const tabs = props.items
+      return h('div', { className: 'tabs' }, tabs.map(([id, label, count]) =>
+        h('div', {
+          key: id,
+          className: 'tab' + (props.active === id ? ' on' : ''),
+          onClick: () => props.onChange(id)
+        }, label, count != null ? h('span', { className: 'n' }, String(count)) : null)))
+    }
+
+    function Card(props) {
+      return h('div', { className: 'card' },
+        props.title ? h('h2', null, props.title) : null,
+        h('div', { className: 'body', style: props.flush ? { padding: 0 } : undefined }, props.children))
+    }
+
+    function DocTable(props) {
+      const rows = props.rows
+      if (!rows.length) return h(Card, { title: props.title }, h('div', { className: 'empty' }, props.t.noDocs))
+      return h(Card, { title: props.title + '（' + rows.length + '）', flush: true },
+        h('table', null,
+          h('thead', null, h('tr', null,
+            h('th', null, props.t.docName), h('th', null, props.t.time), h('th', null, props.t.project),
+            h('th', null, props.t.version), h('th', null, props.t.size), h('th', null, ''))),
+          h('tbody', null, rows.map((row, index) => h('tr', { key: index },
+            h('td', { className: 'doc-name', title: row.title || row.releaseId },
+              (row.title || row.releaseId) + (row.kind === 'permissions' ? ' 权限' : '')),
+            h('td', { className: 'mono' }, String(row.updatedAt || '').slice(0, 19).replace('T', ' ')),
+            h('td', null, row.projectId),
+            h('td', { className: 'mono' }, row.releaseId),
+            h('td', null, Math.max(1, Math.round((row.size || 0) / 1024)) + ' KB'),
+            h('td', { className: 'doc-acts' },
+              h('button', { className: 'sm', onClick: () => props.onView(row) }, props.t.view),
+              h('a', {
+                href: apiBase() + (row.kind === 'permissions' ? '/api/permissions/' : '/api/reports/') +
+                  encodeURIComponent(row.projectId) + '/' + encodeURIComponent(row.releaseId) + '?format=md',
+                target: '_blank',
+                rel: 'noreferrer'
+              }, props.t.raw)))))))
+    }
+
+    function Overview(props) {
+      const rows = props.history.slice(0, 8)
+      return h('div', null,
+        props.pending.length ? h(Card, { title: props.t.awaiting + '（' + props.pending.length + '）' },
+          h('div', null, props.pending.map((row, index) => h('div', {
+            key: index,
+            style: { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--line)' }
+          },
+            h('div', { style: { flex: 1 } },
+              h('div', null, row.projectId + ' @ ' + (row.host || '') + ' · ' + row.releaseId),
+              h('div', { className: 'mono' }, String(row.remotePath || '') + ' :' + String(row.port || ''))),
+            h('button', { className: 'primary sm', onClick: () => props.onConfirm(row) }, props.t.confirm))))) : null,
+        h(Card, { title: props.t.recent, flush: true },
+          rows.length ? h('table', null,
+            h('thead', null, h('tr', null,
+              h('th', null, props.t.time), h('th', null, props.t.project), h('th', null, props.t.status), h('th', null, props.t.version))),
+            h('tbody', null, rows.map((row, index) => h('tr', { key: index },
+              h('td', { className: 'mono' }, String(row.createdAt || '').slice(0, 19).replace('T', ' ')),
+              h('td', null, row.projectId + ' @ ' + (row.host || '')),
+              h('td', null, badge(row.status)),
+              h('td', { className: 'mono' }, row.releaseId))))) :
+            h('div', { className: 'empty' }, props.t.emptyJobs)))
+    }
+
+    function History(props) {
+      const rows = props.history
+      return h(Card, { title: props.t.tabHistory + '（' + rows.length + '）', flush: true },
+        rows.length ? h('table', null,
+          h('thead', null, h('tr', null,
+            h('th', null, props.t.time), h('th', null, props.t.project), h('th', null, '服务器'),
+            h('th', null, props.t.path), h('th', null, props.t.port), h('th', null, props.t.status),
+            h('th', null, props.t.version))),
+          h('tbody', null, rows.map((row, index) => h('tr', { key: index },
+            h('td', { className: 'mono' }, String(row.createdAt || '').slice(0, 19).replace('T', ' ')),
+            h('td', null, row.projectId),
+            h('td', null, row.host || ''),
+            h('td', { className: 'mono' }, row.remotePath || ''),
+            h('td', null, String(row.port || '')),
+            h('td', null, badge(row.status)),
+            h('td', { className: 'mono' }, row.releaseId))))) :
+          h('div', { className: 'empty' }, props.t.emptyJobs))
+    }
+
+    function Tasks(props) {
+      const jobs = props.jobs
+      if (!jobs.length) return h(Card, { title: props.t.tabTasks }, h('div', { className: 'empty' }, props.t.emptyJobs))
+      return h('div', { className: 'grid' },
+        h(Card, { title: props.t.tabTasks + '（' + jobs.length + '）', flush: true },
+          h('table', null, h('tbody', null, jobs.map((job, index) => h('tr', {
+            key: index,
+            style: { cursor: 'pointer' },
+            onClick: () => props.onPick(job.releaseId)
+          },
+            h('td', null, h('div', null, badge(job.status || job.summaryStatus || ''), ' ', h('span', { className: 'mono' }, job.releaseId)),
+              h('div', { className: 'mono' }, String(job.updatedAt || '').slice(0, 19).replace('T', ' ')))))))),
+        h(Card, { title: props.t.logs },
+          props.detail
+            ? h('div', null,
+              h('div', { className: 'kv', style: { marginBottom: 10 } },
+                h('div', { className: 'k' }, props.t.status), h('div', null, badge(props.detail.status || props.detail.summaryStatus || '')),
+                h('div', { className: 'k' }, props.t.steps), h('div', null, String((props.detail.steps || []).length))),
+              h('pre', null, (props.detail.events || []).map(e =>
+                String(e.ts || '').slice(11, 19) + ' [' + e.type + '] ' + (e.step || '') + ' ' + (e.message || '')).join('\n')))
+            : h('div', { className: 'empty' }, props.t.emptyPick)))
+    }
+
+    function Projects(props) {
+      const rows = props.projects
+      if (!rows.length) return h(Card, { title: props.t.tabProjects }, h('div', { className: 'empty' }, '还没有项目。'))
+      return h('div', { className: 'grid' }, rows.map((p, index) => h(Card, { key: index, title: p.id },
+        h('div', { className: 'kv' },
+          h('div', { className: 'k' }, '名称'), h('div', null, p.name || ''),
+          h('div', { className: 'k' }, props.t.source), h('div', null, p.codeSource || ''),
+          h('div', { className: 'k' }, props.t.buildOn), h('div', null, p.buildOn || 'server'),
+          h('div', { className: 'k' }, props.t.path), h('div', { className: 'mono' }, p.remotePath || ''),
+          h('div', { className: 'k' }, props.t.port), h('div', null, String(p.port || '')),
+          h('div', { className: 'k' }, props.t.services), h('div', null, (p.services || []).join(', ') || '—'),
+          h('div', { className: 'k' }, props.t.health), h('div', null, (p.healthCheck && p.healthCheck.path) || '—'),
+          h('div', { className: 'k' }, '环境变量'), h('div', null, (p.envKeys || []).length + ' 个（值已加密）'),
+          h('div', { className: 'k' }, '保留版本'), h('div', null, String(p.keepReleases || '')),
+          h('div', { className: 'k' }, '确认门'), h('div', null, p.confirmAfterDeploy ? '开' : '关')))))
+    }
+
+    function Servers(props) {
+      const rows = props.servers
+      if (!rows.length) return h(Card, { title: props.t.tabServers }, h('div', { className: 'empty' }, '还没有服务器。'))
+      return h(Card, { title: props.t.tabServers + '（' + rows.length + '）', flush: true },
+        h('table', null,
+          h('thead', null, h('tr', null,
+            h('th', null, 'ID'), h('th', null, '主机'), h('th', null, '账户'), h('th', null, '端口'), h('th', null, '备注'))),
+          h('tbody', null, rows.map((s, index) => h('tr', { key: index },
+            h('td', { className: 'mono' }, s.id),
+            h('td', null, s.host),
+            h('td', null, s.username),
+            h('td', null, String(s.port || 22)),
+            h('td', null, s.description || s.alias || ''))))))
     }
 
     function DeployPage(props) {
       const t = props.t || TEXT.zh
       ensureStyle()
-      const [tab, setTab] = React.useState('jobs')
+      const [tab, setTab] = React.useState('overview')
       const [jobId, setJobId] = React.useState('')
-      const [reportKey, setReportKey] = React.useState('')
-      const state = useJson('/api/state')
-
-      // \u9ed8\u8ba4\u884c\u4e3a\uff1a\u9996\u6b21\u6253\u5f00\u9762\u677f\u65f6\uff0c\u628a\u5b8c\u6574\u9762\u677f\u9875\u9762\u653e\u8fdb\u4fa7\u8fb9\u680f\u6d4f\u89c8\u5668 tab\uff08\u6bcf\u4e2a\u4f1a\u8bdd\u53ea\u5f00\u4e00\u6b21\uff09\u3002
-      React.useEffect(() => {
-        const key = 'dsh-deploy-sidebar-opened'
-        try {
-          if (window.sessionStorage.getItem(key)) return
-          window.sessionStorage.setItem(key, '1')
-        } catch { /* ignore */ }
-        openInSidebar(apiBase() + '/')
-      }, [])
-
-      const data = state.data || { overview: {}, jobs: [], projects: [], servers: [], history: [], reports: [] }
-      const ov = data.overview || data.counts || {}
-      const pending = (data.history || []).filter(row => row.status === 'awaiting_confirm')
-      const [busy, setBusy] = React.useState('')
+      const [doc, setDoc] = React.useState('')
       const [note, setNote] = React.useState('')
-      const confirmDeploy = (row, sandbox) => {
-        setBusy(row.releaseId)
-        setNote('')
+      const state = useJson('/api/state')
+      const jobState = useJson(jobId ? '/api/jobs/' + encodeURIComponent(jobId) : '/api/jobs?limit=1')
+
+      const data = state.data || {}
+      const ov = data.overview || {}
+      const history = data.history || []
+      const reports = (data.reports || []).filter(r => r.kind !== 'permissions')
+      const perms = (data.reports || []).filter(r => r.kind === 'permissions')
+      const pending = history.filter(row => row.status === 'awaiting_confirm')
+
+      const flash = message => {
+        setNote(message)
+        window.setTimeout(() => setNote(''), 2600)
+      }
+
+      const confirm = row => {
         fetch(apiBase() + '/api/confirm', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ projectId: row.projectId, releaseId: row.releaseId, sandbox: sandbox || '' }),
+          body: JSON.stringify({ projectId: row.projectId, releaseId: row.releaseId, sandbox: '' })
         })
-          .then(response => (response.ok ? response.json() : Promise.reject(new Error('HTTP ' + response.status))))
-          .then(result => {
-            setNote((result.notes || []).join(' ') || t.confirmed)
-            setBusy('')
-          })
-          .catch(error => { setNote(String(error.message || error)); setBusy('') })
+          .then(r => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
+          .then(() => flash(t.confirmed))
+          .catch(error => flash(t.confirmFailed + '：' + error.message))
       }
-      const jobDetail = useJson(jobId ? '/api/jobs/' + encodeURIComponent(jobId) : '/api/state', [jobId])
-      const reportDetail = useJson(
-        reportKey ? '/api/reports/' + reportKey.split('/').map(encodeURIComponent).join('/') : '/api/state',
-        [reportKey],
-      )
 
-      const cards = [
-        [t.servers, ov.servers || 0],
-        [t.projects, ov.projects || 0],
-        [t.running, (data.jobs || []).filter(job => job.status === 'running').length],
-        [t.awaiting || '\u5f85\u786e\u8ba4', ov.awaitingConfirm || 0],
-        [t.history, ov.releases || 0],
-        [t.reports, ov.reports || 0],
+      const viewDoc = row => {
+        const url = apiBase() + (row.kind === 'permissions' ? '/api/permissions/' : '/api/reports/') +
+          encodeURIComponent(row.projectId) + '/' + encodeURIComponent(row.releaseId) + '?format=md'
+        fetch(url)
+          .then(r => r.text())
+          .then(text => { setDoc(text); setTab(row.kind === 'permissions' ? 'perms' : 'reports') })
+          .catch(error => flash(error.message))
+      }
+
+      const tabs = [
+        ['overview', t.tabOverview, null],
+        ['history', t.tabHistory, history.length],
+        ['tasks', t.tabTasks, (data.jobs || []).length],
+        ['reports', t.tabReports, reports.length],
+        ['perms', t.tabPerms, perms.length],
+        ['projects', t.tabProjects, (data.projects || []).length],
+        ['servers', t.tabServers, (data.servers || []).length]
       ]
 
-      const head = h('div', { className: 'dp-head' },
-        h('div', { className: 'dp-title' }, t.title),
-        h('div', { className: 'dp-badge ' + (state.error ? 'dp-bad' : 'dp-dim') },
-          state.error ? t.offline : t.connected + ' · ' + fmtTime(data.generatedAt)),
-        h('div', { className: 'dp-spacer' }),
-        h('button', { className: 'dp-btn', onClick: () => openInSidebar(apiBase() + '/') },
-          t.openInSidebar || '\u5728\u4fa7\u8fb9\u680f\u6d4f\u89c8\u5668\u4e2d\u6253\u5f00'),
-        h('button', { className: 'dp-btn', onClick: () => window.location.reload() }, t.refresh))
-
-      const cardRow = h('div', { className: 'dp-cards' },
-        cards.map(([key, value]) => h('div', { className: 'dp-card', key },
-          h('div', { className: 'k' }, key),
-          h('div', { className: 'v' }, value))))
-
-      const tabs = h('div', { className: 'dp-tabs' },
-        [['jobs', t.jobs], ['projects', t.projects], ['reports', t.reports]].map(([key, label]) =>
-          h('div', {
-            key,
-            className: 'dp-tab' + (tab === key ? ' on' : ''),
-            onClick: () => setTab(key),
-          }, label)))
-
       let body = null
-      if (tab === 'jobs') body = renderJobs()
-      else if (tab === 'projects') body = renderProjects()
-      else body = renderReports()
+      if (state.error) body = h('div', { className: 'err' }, state.error)
+      else if (!state.data) body = h('div', { className: 'empty' }, t.connecting)
+      else if (tab === 'overview') body = h(Overview, { t, history, pending, onConfirm: confirm })
+      else if (tab === 'history') body = h(History, { t, history })
+      else if (tab === 'tasks') body = h(Tasks, {
+        t,
+        jobs: data.jobs || [],
+        detail: jobId ? jobState.data : null,
+        onPick: id => setJobId(id)
+      })
+      else if (tab === 'reports') {
+        body = h('div', null,
+          h(DocTable, { t, title: t.docs, rows: reports, onView: viewDoc }),
+          h(Card, { title: t.content }, doc ? h('div', { className: 'md', dangerouslySetInnerHTML: { __html: mdToHtml(doc) } }) : h('div', { className: 'empty' }, t.pick)))
+      } else if (tab === 'perms') {
+        body = h('div', null,
+          h(DocTable, { t, title: t.docs, rows: perms, onView: viewDoc }),
+          h(Card, { title: t.content }, doc ? h('div', { className: 'md', dangerouslySetInnerHTML: { __html: mdToHtml(doc) } }) : h('div', { className: 'empty' }, t.pick)))
+      } else if (tab === 'projects') body = h(Projects, { t, projects: data.projects || [] })
+      else body = h(Servers, { t, servers: data.servers || [] })
 
-      function renderJobs() {
-        const list = (data.jobs || []).length
-          ? h('ul', { className: 'dp-list' }, data.jobs.map(job => h('li', {
-              key: job.releaseId,
-              className: jobId === job.releaseId ? 'on' : '',
-              onClick: () => setJobId(job.releaseId),
-            },
-              h('div', { className: statusClass(job.status) + ' dp-mono' },
-                (job.projectId || '-') + ' · ' + statusText(job.status, t)),
-              h('div', { className: 'dp-dim dp-mono' }, job.releaseId),
-              h('div', { className: 'dp-dim dp-mono' },
-                (job.currentStep || '') + ' · ' + fmtTime(job.updatedAt)))))
-          : h('div', { className: 'dp-empty' }, t.emptyJobs)
-
-        const detail = jobDetail.data && jobDetail.data.events
-          ? h('div', null,
-              h('div', { className: 'dp-steps' },
-                jobDetail.data.events.filter(event => event.type === 'step').map((event, index) =>
-                  h('div', { className: 'dp-step', key: index },
-                    h('span', { className: 'dp-dot ' + (event.ok ? 'ok' : 'bad') }),
-                    h('span', null, event.step),
-                    h('span', { className: 'dp-spacer', style: { flex: 1 } }),
-                    h('span', { className: 'dp-dim dp-mono' }, Number(event.duration || 0).toFixed(1) + 's')))),
-              h('pre', { className: 'dp-pre' },
-                jobDetail.data.events.filter(event => event.type === 'log')
-                  .map(event => event.message).join('').slice(-20000) || '(no log output)'))
-          : h('div', { className: 'dp-empty' }, t.selectJob)
-
-        return h('div', { className: 'dp-cols' },
-          h('div', { className: 'dp-panel' }, h('h2', null, t.jobs), list),
-          h('div', { className: 'dp-panel' },
-            h('h2', null, jobId ? jobId : t.steps),
-            detail))
-      }
-
-      function renderProjects() {
-        if (!(data.projects || []).length) return h('div', { className: 'dp-empty' }, '—')
-        return h('div', { className: 'dp-panel' },
-          h('table', { className: 'dp-table' },
-            h('thead', null, h('tr', null,
-              ['id', t.mode, t.buildOn, t.remotePath, t.current, t.envKeys].map(key => h('th', { key }, key)))),
-            h('tbody', null, data.projects.map(project => h('tr', { key: project.id },
-              h('td', { className: 'dp-mono' }, project.name || project.id),
-              h('td', { className: 'dp-mono' }, project.hasRepo ? (project.hasLocalPath ? 'upload | git' : 'git') : 'upload'),
-              h('td', null, project.buildOn === 'local' ? 'local sandbox' : 'server'),
-              h('td', { className: 'dp-mono' }, project.remotePath),
-              h('td', { className: 'dp-mono' }, project.activeRelease ? project.activeRelease.id : '-'),
-              h('td', { className: 'dp-mono dp-dim' }, (project.envKeys || []).join(', ')))))))
-      }
-
-      function renderReports() {
-        const list = (data.reports || []).length
-          ? h('ul', { className: 'dp-list' }, data.reports.map(report => {
-              const key = report.projectId + '/' + report.releaseId
-              return h('li', {
-                key,
-                className: reportKey === key ? 'on' : '',
-                onClick: () => setReportKey(key),
-              },
-                h('div', { className: 'dp-mono' }, report.title || report.releaseId),
-                h('div', { className: 'dp-dim dp-mono' }, report.releaseId + ' · ' + report.projectId + ' · ' + fmtTime(report.updatedAt)),
-                h('div', { className: 'dp-dim dp-mono' },
-                  ['report', 'permissions'].map(kind => h('a', {
-                    key: kind,
-                    href: apiBase() + (kind === 'permissions' ? '/api/permissions/' : '/api/reports/') +
-                      encodeURIComponent(report.projectId) + '/' + encodeURIComponent(report.releaseId) + '?format=md',
-                    rel: 'noreferrer',
-                    style: { marginRight: '8px' },
-                    onClick: event => {
-                      // \u70b9\u201c\u539f\u6587\u201d\u4e5f\u8d70\u4fa7\u8fb9\u680f\u6d4f\u89c8\u5668\uff0c\u4e0d\u518d\u5f39\u65b0\u7a97\u53e3\u3002
-                      if (event) event.preventDefault()
-                      openInSidebar(apiBase() + (kind === 'permissions' ? '/api/permissions/' : '/api/reports/') +
-                        encodeURIComponent(report.projectId) + '/' + encodeURIComponent(report.releaseId) + '?format=md')
-                    },
-                  }, kind === 'permissions' ? '\u6743\u9650' : '\u62a5\u544a'))))
-            }))
-          : h('div', { className: 'dp-empty' }, t.emptyReports)
-
-        const markdown = reportDetail.data && reportDetail.data.markdown
-        const view = markdown
-          ? h('div', { className: 'dp-md', dangerouslySetInnerHTML: { __html: mdToHtml(markdown) } })
-          : h('div', { className: 'dp-empty' }, t.selectReport)
-
-        return h('div', { className: 'dp-cols' },
-          h('div', { className: 'dp-panel' }, h('h2', null, t.reports), list),
-          h('div', { className: 'dp-panel' }, h('h2', null, reportKey || t.reports), view))
-      }
-
-      const pendingCard = pending.length
-        ? h('div', { className: 'dp-panel', style: { borderColor: 'var(--dsw-alias-border-warning, #b7791f)' } },
-            h('h2', null, (t.awaiting || '\u5f85\u786e\u8ba4') + ' (' + pending.length + ')'),
-            h('div', { className: 'dp-dim' }, t.confirmHint || ''),
-            pending.map(row => h('div', { key: row.releaseId, className: 'dp-row', style: { display: 'flex', gap: '8px', alignItems: 'center', padding: '4px 0' } },
-              h('span', { className: 'dp-mono' }, (row.projectName || row.projectId) + ' · ' + row.releaseId),
-              h('span', { className: 'dp-spacer', style: { flex: 1 } }),
-              h('button', { className: 'dp-btn', disabled: busy === row.releaseId, onClick: () => confirmDeploy(row, '') }, t.confirm || '\u786e\u8ba4\u90e8\u7f72\u5b8c\u6210'),
-              row.sandboxPath
-                ? h('button', { className: 'dp-btn', disabled: busy === row.releaseId, onClick: () => confirmDeploy(row, 'remove') }, t.dropSandbox || '\u6e05\u9664\u6c99\u7bb1')
-                : null,
-              row.sandboxPath
-                ? h('button', { className: 'dp-btn', disabled: busy === row.releaseId, onClick: () => confirmDeploy(row, 'keep') }, t.keepSandbox || '\u4fdd\u7559\u6c99\u7bb1')
-                : null)),
-            note ? h('div', { className: 'dp-dim' }, note) : null)
-        : null
-
-      return h('div', { className: 'dp-root' }, head, cardRow, pendingCard, tabs, body,
-        h('div', { className: 'dp-dim', style: { fontSize: '12px' } },
-          t.hint + ' · ' + apiBase()))
+      return h('div', { className: 'dp' },
+        h('div', { className: 'hdr' },
+          h('h1', null, t.title + ' · dsh-deploy-plugin'),
+          h('span', { className: 'dot' }),
+          h('span', { className: 'ts' }, t.updated + ' ' + new Date().toLocaleTimeString()),
+          h('span', { className: 'grow' }),
+          h('button', { className: 'sm', onClick: () => openInBrowser(apiBase() + '/') }, t.openInBrowser)),
+        h(Kpis, { t, overview: ov }),
+        h(Tabs, { items: tabs, active: tab, onChange: setTab }),
+        body,
+        note ? h('div', { className: 'toast' }, note) : null)
     }
 
-    function PanelIcon() {
-      return h('svg', { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8 },
-        h('path', { d: 'M4 7h16M4 12h10M4 17h7' }),
-        h('circle', { cx: 18.5, cy: 17.5, r: 2.5 }))
+    function ErrorBoundary(props) {
+      const [error, setError] = React.useState('')
+      if (error) {
+        return h('div', { className: 'dp' },
+          h('div', { className: 'err' }, '部署页面渲染失败：' + error),
+          h('button', { onClick: () => setError('') }, '重试'))
+      }
+      try {
+        return props.children()
+      } catch (caught) {
+        setError(String((caught && caught.message) || caught))
+        return null
+      }
     }
 
-    function DeployPageSlot(props) {
-      const t = props.t || TEXT.zh
-      return h(ErrorBoundary, null, () => h(DeployPage, { ...props, t }))
+    function HeaderButton(props) {
+      const ctx = props.ctx
+      const [active, setActive] = React.useState(null)
+      React.useEffect(() => {
+        let alive = true
+        const read = () => {
+          try {
+            const info = ctx.layout && ctx.layout.panelInfo
+            if (info && typeof info === 'function') info(s => { if (alive) setActive(s.activePanelId === PANEL_ID) })
+          } catch { /* ignore */ }
+        }
+        read()
+        return () => { alive = false }
+      }, [ctx])
+      const label = props.t.panel
+      return h('button', {
+        className: 'dp-hdr-btn',
+        title: active ? '返回对话' : '打开部署面板',
+        onClick: () => { try { ctx.layout.selectPanel(active ? null : PANEL_ID) } catch { /* ignore */ } }
+      }, label)
     }
 
     return {
       inject: ['slots', 'layout'],
       apply(ctx) {
         hostCtx = ctx
-        const t = pickLocale(ctx)
-        const store = typeof ctx.slots.createStore === 'function' ? ctx.slots.createStore({}) : undefined
-
+        ensureStyle()
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main',
           key: PANEL_ID,
-          locale: NS,
-          store,
-        }, DeployPageSlot))
-
-        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-          name: 'sidebar.panellist',
-          id: PANEL_ID,
-          order: 40,
-          label: () => t.panel,
-          locale: NS,
-        }, PanelIcon))
-      },
+          locale: 'dsh-deploy-plugin',
+          store: undefined
+        }, () => h(ErrorBoundary, null, () => h(DeployPage, { t: TEXT.zh }))))
+        ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+          name: 'conversation.session.header.utilities',
+          id: 'deploy-entry',
+          order: 30,
+          locale: 'dsh-deploy-plugin'
+        }, () => h(HeaderButton, { ctx, t: TEXT.zh })))
+      }
     }
-  },
+  }
 })

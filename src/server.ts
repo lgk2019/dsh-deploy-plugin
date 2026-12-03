@@ -91,7 +91,7 @@ const PAGE = `<!doctype html>
   .b-rolled_back{color:var(--warn);background:rgba(245,185,59,.1);border-color:rgba(245,185,59,.25)}
   .b-ok{color:var(--ok);background:rgba(62,207,142,.1);border-color:rgba(62,207,142,.25)}
   /* 文档表格：名称列单行省略（完整标题放在 title 提示里），操作列不换行 */
-  td.doc-name{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  td.doc-name{width:272px;max-width:272px;white-space:normal;word-break:break-word;line-height:1.35}
   td.doc-acts{white-space:nowrap;text-align:right}
   td.doc-acts a{margin-left:8px}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}

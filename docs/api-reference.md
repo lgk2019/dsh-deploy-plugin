@@ -154,7 +154,7 @@ deploy(projectId, { mode }):
 | `GET /api/permissions/<projectId>/<releaseId>` | 同上，但返回权限与系统变更记录；不存在时 404 |
 | `POST /api/confirm` | body `{ projectId, releaseId?, sandbox? }`（`sandbox`: `keep`/`remove`/`''`）→ 确认部署并处置沙箱 |
 
-`client.js` 在 DSH Web GUI 里注册的"部署"页面读同一套 API，可通过 `localStorage['dsh-deploy-dashboard']` 改基地址。打开文档时优先调用 `ctx.sidebarRight.openTab('browser', { params: { url } })`，在右侧边栏浏览器里就地打开；该服务不可用（例如 Web profile 未启用 `@deepseek-ai/dsh-client-ui-sidebar-browser`）时回退到新窗口。
+`client.js` 在 DSH Web GUI 里注册两个入口：全局面板 `main`（key `deploy`，由 `ctx.layout.selectPanel('deploy')` 选中）与会话头部 utilities 里的「部署」按钮；页面读同一套 API，可通过 `localStorage['dsh-deploy-dashboard']` 改基地址。页面上的「在浏览器打开」优先调用 `ctx.sidebarRight.openTab('browser', { params: { url } })` 在右侧边栏浏览器里就地打开；该服务不可用（例如 Web profile 未启用 `@deepseek-ai/dsh-client-ui-sidebar-browser`）时回退到系统浏览器新窗口。
 
 ## 模块接口（二次开发）
 

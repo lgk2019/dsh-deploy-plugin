@@ -1,239 +1,270 @@
 # dsh-deploy-plugin
 
-一个面向 **DeepSeek Harness** 的插件：在 Harness 会话里配置目标服务器，然后用自然语言完成多项目的一键部署、失败回滚和日常运维。
+把本地代码部署到 Linux 服务器的 DSH 插件：一条命令完成上传、构建、切换版本、启动与健康检查，并留下可审计的部署报告、权限记录和启停脚本。
 
-> 这是运行在 Harness 进程内的 Cordis / TypeScript 插件。它和 WorkBuddy 的同名 MCP 插件是两套独立实现，互不依赖、互不影响。
+- 宿主：DeepSeek Harness（DSH）0.2.2 及以上，Node.js ≥ 22.19
+- 连接方式：SSH 密码认证（密码加密存储，报告与日志里自动脱敏）
+- 部署目标：自带的 systemd / pm2 / 自定义 shell 命令均可
 
-## 版本状态
+---
 
-| 项目 | 值 |
-| --- | --- |
-| Git 版本标签 | **`v1.3.4`**（当前版本） |
-| 包版本（`package.json` / 市场索引） | `1.3.4` |
-| 适用 DSH | `0.2.2-rc.5` 至 `0.2.3-alpha.x` 系列（`>=0.2.2-rc.5 <0.3.0 \|\| >=0.2.3-alpha.3 <0.3.0`） |
-| 许可证 | MIT |
+## 功能一览
 
-早期版 `1.0.0` 的 `engines.dsh` 门槛设置过高（`>=0.2.3-alpha.3`），在 DSH `0.2.2-rc.5` 上会被拒绝安装。`1.0.1` 放开了兼容区间并对齐 rc.5 的共享依赖版本，经实测可正常安装使用；`v1.0.0` 标签即标记这一第一个可用版本，便于锁定安装。
+| 能力 | 说明 |
+|---|---|
+| 两种源码方式 | 上传本机代码（`upload`）或从 Git 仓库拉取（`git`）；两种都配了时会先问你用哪个 |
+| 两种构建位置 | 服务器上构建（`buildOn=server`），或本机沙箱构建后只上传产物（`buildOn=local`） |
+| 版本化目录 | `releases/<时间戳-id>` + `current` 软链切换，可回滚，可保留 N 个版本 |
+| 部署确认门 | 部署成功后进入「待确认」，由你在面板点「确认部署完成」；未确认也允许继续操作 |
+| 沙箱复用 | 本机构建沙箱可保留复用，下次构建不必重新装依赖 |
+| 部署报告 | 每次部署生成 Markdown 报告：服务器信息、路径、命令、配置快照、环境变量键、部署后状态、步骤时间线 |
+| 权限记录 | 单独一份系统级变更文档：端口、用户与 sudo、服务单元、文件权限、DB 授权（含 `SHOW GRANTS` 原文）、安装的软件包、可回收项 |
+| 启停脚本 | 在服务器 `<remotePath>/scripts` 生成 `start.sh` / `stop.sh` / `restart.sh` / `status.sh` |
+| 监控页面 | 网页面板 + DSH 内页面：任务进度、部署历史、报告与权限文档、项目与服务器清单 |
+| 自动回滚 | 构建/启动/健康检查失败且存在上一版本时自动回滚 |
 
-## 功能
-
-- **服务器管理**：配置 SSH 目标机，测试连接、主机指纹、Node / Git 运行时与磁盘空间
-- **多项目管理**：代码来源支持 Git 克隆/拉取与本地目录 SFTP 上传；可配置运行目录、安装/构建/启停命令、服务端口、环境变量、健康检查
-- **一键部署**：预检 → 拉取代码 → 安装依赖 → 构建 → 切换 `current` 软链 → 启动 → 健康检查 → 清理旧版本；任何一步失败自动回滚到上一版本
-- **部署确认**：部署成功后 release 进入 `awaiting_confirm`，由操作者在面板点“确认部署完成”并决定沙箱保留还是清除，确认后才转为 `active`；新版本上线会自动把旧的待确认记录标记为已取代
-- **交付物**：部署完成自动生成部署报告、独立的权限与系统变更记录、以及可直接执行的 `start.sh` / `stop.sh` / `restart.sh` / `status.sh`
-- **日常运维**：启动/停止/重启、状态、日志、健康检查、资源概览、批量操作
-- **安全**：密码与环境变量 AES-256-GCM 加密落盘、输出脱敏、危险命令拦截、审计日志、超时与调用方中止信号
-
-## 环境要求
-
-- DeepSeek Harness `0.2.2-rc.5` 至 `0.2.3-alpha.x`（0.3.0 及以上不在支持范围）
-- Node.js `^22.19.0` 或 `>=24`
-- 目标服务器开放 SSH 密码登录；systemd / pm2 模式还需相应权限
+---
 
 ## 安装
 
-### 方式 A：从 GitHub 安装（推荐）
+在 DSH 里装：
 
-仓库包含编译产物 `lib/`，git 安装**无需构建授权**：
-
-```sh
-dsh plugin --profile <name> add github:lgk2019/dsh-deploy-plugin
+```text
+plugin_manager install_bundle(file:/绝对路径/dsh-deploy-plugin-<version>.tgz)
 ```
 
-如需锁定到某个版本标签，避免后续推送改变运行内容：
+或从源码安装（git 安装不会跑构建，`lib/` 必须已提交）：
 
-```sh
-dsh plugin --profile <name> add github:lgk2019/dsh-deploy-plugin#v1.3.4
+```text
+plugin_manager install_bundle(target:github:lgk2019/dsh-deploy-plugin)
 ```
 
-### 方式 B：从插件市场安装
-
-在 DSH 的插件市场添加索引地址：
+装完后重启 DSH，会话页面顶部就会出现「部署」入口。插件数据默认在 `~/.dsh-deploy-plugin/`：
 
 ```
-https://raw.githubusercontent.com/lgk2019/dsh-deploy-plugin/main/site/index.json
+~/.dsh-deploy-plugin/
+├── store.json          服务器与项目配置（密码与 env 值 AES-256-GCM 加密）
+├── .master.key         主密钥（丢失则已存密码无法解密）
+├── audit.jsonl         操作审计
+├── progress/<release>.jsonl   每次部署的进度事件
+└── reports/<project>/         部署报告与权限记录
 ```
 
-找到 **Harness Deploy Kit** 后确认安装。索引里的版本来源已锁定到具体 commit，并用官方 `@deepseek-ai/dsh-plugin-market-index` 校验器验证通过。
+---
 
-### 方式 C：本地源码 / `--patch` 加载（开发调试）
+## 快速开始
 
-1. 安装依赖：
+```text
+# 1. 登记服务器（密码只进不出）
+harness_configure_server  id=prod-01 host=192.168.1.10 username=deploy password=****** timeout=45
+harness_test_connection   serverId=prod-01
 
-   ```sh
-   cd dsh-deploy-plugin
-   npm install
-   ```
+# 2. 登记项目
+harness_save_project      id=my-app name="My App" serverId=prod-01 \
+                          codeSource=upload localPath=D:\code\my-app \
+                          remotePath=/home/deploy/my-app port=8080 \
+                          installCommand="..." buildCommand="..." \
+                          startCommand="..." stopCommand="..." \
+                          healthCheck={"enabled":true,"type":"http","path":"/health","expectedStatus":200}
 
-2. `cordis.yml` 已使用相对路径，无需按机器修改：
+# 3. 先看计划，再部署
+harness_deploy_plan       projectId=my-app
+harness_deploy            projectId=my-app
 
-   ```yaml
-   - insert:
-       - id: dsh-deploy-plugin
-         name: './src/index.ts'            # 相对 cordis.yml 所在目录解析
-         config:
-           dataDir: '~/.dsh-deploy-plugin' # ~ 展开为 HOME / USERPROFILE
-           sshTimeout: 15
-           maxParallel: 4
-   ```
+# 4. 看进度与产物
+harness_deploy_progress   releaseId=20261203090510-a474-c
+harness_deploy_report     projectId=my-app releaseId=20261203090510-a474-c
+harness_deploy_permissions projectId=my-app releaseId=20261203090510-a474-c
 
-3. 从已构建好的 Harness 源码仓库启动，并挂载该补丁：
-
-   ```sh
-   pnpm dsh web --patch ./path/to/dsh-deploy-plugin/cordis.yml
-   ```
-
-   打开 `http://127.0.0.1:3080`，在会话里说“列出部署工具”即可验证。
-
-> `insert` 中的 `./` 相对路径由 Harness 相对补丁文件解析并转为 file URL；`--patch` 参数本身是相对当前工作目录的普通文件路径。插件目录搬家后无需改 `cordis.yml`。
-
-## 配置
-
-插件级配置：
-
-| 字段 | 说明 | 默认值 |
-| --- | --- | --- |
-| `dataDir` | 加密配置库、进度账本、部署报告与审计日志目录 | `~/.dsh-deploy-plugin` |
-| `sshTimeout` | SSH 连接超时秒数（1–300） | `15` |
-| `maxParallel` | 批量操作并发上限（1–10） | `4` |
-| `dashboardEnabled` | 是否启动本地面板 HTTP 服务 | `true` |
-| `dashboardPort` | 面板起始端口（1024–65535，被占用时向后顺延） | `7317` |
-| `dashboardBind` | 面板监听地址 | `127.0.0.1` |
-
-服务器与项目字段见 [`docs/config-fields.md`](docs/config-fields.md)；工具参数与返回结构见 [`docs/api-reference.md`](docs/api-reference.md)；插件遵循的 Cordis 开发规范见 [`docs/harness-plugin-spec.md`](docs/harness-plugin-spec.md)。
-
-## 工具清单
-
-注册在 `ctx.tools` 上的 26 个 `harness_*` 工具：
-
-| 类别 | 工具 |
-| --- | --- |
-| 状态 | `harness_deploy_status`、`harness_dashboard` |
-| 服务器 | `harness_configure_server`、`harness_list_servers`、`harness_remove_server`、`harness_test_connection` |
-| 项目 | `harness_save_project`、`harness_list_projects`、`harness_get_project`、`harness_remove_project`、`harness_validate_config` |
-| 部署与回滚 | `harness_deploy_plan`、`harness_deploy`、`harness_rollback`、`harness_list_releases` |
-| 确认 | `harness_confirm_deploy`、`harness_pending_confirmations` |
-| 进度与报告 | `harness_deploy_progress`、`harness_deploy_report`、`harness_deploy_permissions`、`harness_deploy_history` |
-| 运维 | `harness_service_control`、`harness_read_logs`、`harness_resource_overview`、`harness_batch_operation` |
-| 审计 | `harness_audit_log` |
-
-## 部署方式
-
-一个项目可以同时保存本机目录（`localPath`）与远程仓库（`repoUrl`），部署前用 `harness_deploy_plan` 看候选方式：
-
-- `upload`：把本机代码上传到服务器再构建（默认）。
-- `git`：在服务器上 `git clone --depth 1` 拉取 `repoUrl`/`branch`/`commit`。
-
-`harness_deploy` 新增 `mode` 参数（`upload` | `git`）。项目同时具备两种来源又没有传 `mode` 时，部署会拒绝执行并返回可选方式，避免“猜错一次、白跑十分钟”。
-
-`buildOn` 决定在哪里构建：
-
-- `server`（默认）：上传源码后在服务器上跑 `installCommand` / `buildCommand`。
-- `local`：先在本机临时沙箱目录（系统临时目录下 `dsh-deploy-sandbox/<releaseId>`）里跑同样的命令，产物上传服务器，服务端不再安装依赖、不再构建。适合服务器内存紧张、网络不通 npm/PyPI、或本机已有依赖缓存的情况。
-
-本机沙箱失败会立即中止，不会污染服务器。默认在部署结束后清理；如果该次部署确认时选择了“保留沙箱”，下次 `buildOn=local` 部署会复用同一目录，省掉重复的依赖安装。
-
-## 部署确认
-
-`confirmAfterDeploy`（默认 `true`）开启后，部署成功会停在 `awaiting_confirm`：
-
-- 面板顶部出现“待确认的部署”，点“确认部署完成”才会转成 `active` 并记录 `confirmedAt`。
-- 同一项目再次部署时，旧的待确认记录会被自动标记 `supersededBy`，不会堆成永远点不完的列表。
-- 也可以直接调用 `harness_confirm_deploy`；`sandbox` 参数决定本机构建沙箱保留（`keep`，复用）还是清除（`remove`）。
-- 未确认也允许继续下一次部署——确认只是把“我看过了”这件事记录下来。
-
-## 监控与报告
-
-- 进度账本：`<dataDir>/progress/<releaseId>.jsonl`，逐步记录 job/step/log/done 事件，`harness_deploy_progress` 读取（可只看某个 release，也可列出最近任务）。
-- 部署报告：每次部署结束写一份中文 Markdown（服务器信息、部署路径、`current` 指向、命令、配置快照、环境变量键与脱敏值、部署后状态、步骤时间线、失败详情），存放在 `<dataDir>/reports/<projectId>/<releaseId>.md`，并默认上传一份到服务器 `<remotePath>/reports/<releaseId>.md`（`reportUpload: false` 可关闭）。
-- 权限与系统变更记录：另一份独立 Markdown（`<releaseId>-permissions.md`），写清这次部署到底放开了哪些权限：SSH 接入与 sudo 使用、监听的端口、systemd 单元、文件与目录属主权限、数据库/Redis 授权（含 `SHOW GRANTS` 原文）、装过的系统软件包、生成的脚本、以及可回收项。
-- 部署脚本：默认在服务器 `<remotePath>/scripts/` 生成 `start.sh` / `stop.sh` / `restart.sh` / `status.sh`（755），内容按 `serviceManager` 生成，可直接执行。
-- Web 面板：插件启动时在 `127.0.0.1:7317` 起一个 JSON API + 页面（`harness_dashboard` 返回地址），7 个标签页：概览、部署历史、任务进度、部署报告、权限文档、项目、服务器。报告与权限文档表格带**文档名称**列（取 Markdown 首行标题），一眼就能对上哪份是哪份。
-- DSH 内嵌页面：`client.js` 在 DSH Web GUI 的 `main` 区域注册“部署”页面，读同一套 API；面板打开文档时默认走 `ctx.sidebarRight.openTab('browser', …)`，在右侧边栏浏览器里打开，不弹新窗口（该服务不可用时才回退到新窗口）。
-
-## 典型用法
-
-在 Harness 会话中直接说：
-
-1. `配置服务器 prod-01：10.0.0.5 的 22 端口，账号 deploy，密码 ...，并测试连接`
-2. `保存一个项目 dsh-web：从 GitHub 拉取 deepseek-harness，部署到 /opt/dsh/web，端口 3080，安装 pnpm install，构建 pnpm run build，启动 pnpm dsh web --host 0.0.0.0，健康检查 /`
-3. `先校验配置，然后用 plan 看一下部署方式，确认后部署 dsh-web`
-4. `部署时在本机打包（buildOn=local），部署完给我报告`
-5. 之后可说 `看看部署进度`、`查看 dsh-web 状态和日志`、`重启所有项目`、`回滚到上一个版本`、`打开部署面板`
-
-部署、回滚、停止与批量操作属于高风险动作，会先向用户确认再执行。
-
-## 数据与安全
-
-- `store.json` 中 `server.password` 与 `project.env` 的值均为 `enc:v1:` 密文；主密钥 `.master.key` 权限 0600，位于 `dataDir`。
-- `audit.jsonl` 记录时间、操作、目标、结果、耗时与错误，敏感字段自动脱敏。
-- 部署使用版本化 release 目录 + `current` 软链；回滚是切回旧软链并重启，速度快且可预测。
-- 远程命令统一带超时；检测到调用方中止信号时停止等待。
-- 面板与报告从不返回环境变量明文：`/api/state` 只给 `envKeys`，报告里的值经过脱敏（只脱敏形如 `*PASSWORD*`、`*SECRET*`、`*TOKEN*`、`*SUDO*`、`*_KEY` 的键，路径类配置照常可读）。
-
-## 项目结构
-
-```
-dsh-deploy-plugin/
-├── cordis.yml                 # 本地开发加载补丁（相对路径）
-├── cordis.patch.yml           # bundle 层，按包名引用插件
-├── package.json               # engines.dsh、peerDependencies、dsh.bundle、dsh.client
-├── client.js                  # DSH Web GUI 页面（懒加载 CJS 工厂，免构建）
-├── tsconfig.json / tsconfig.build.json
-├── src/                       # TypeScript 源码
-│   ├── index.ts               # 插件入口：name / inject / Config / apply
-│   ├── tools.ts               # 26 个工具的 defineTool 定义
-│   ├── engine.ts              # 部署（upload/git/local 构建）、确认、回滚、运维、批量
-│   ├── local.ts               # 本机打包沙箱（复制、执行、产物上传）
-│   ├── progress.ts            # 进度账本（JSONL）
-│   ├── report.ts              # 部署报告与权限记录（Markdown 渲染与存储）
-│   ├── scripts.ts             # start/stop/restart/status 脚本生成
-│   ├── server.ts              # 本地面板 HTTP 服务与 JSON API
-│   ├── store.ts               # 加密存储与审计
-│   ├── ssh.ts                 # ssh2 封装（超时/中止/SFTP/流式日志）
-│   └── crypto.ts / validator.ts / errors.ts / types.ts
-├── lib/                       # 编译产物（git 安装必需，随仓库提交）
-├── site/                      # 插件市场索引与图标
-│   ├── index.json
-│   └── icons/dsh-deploy-plugin.svg
-├── docs/
-│   ├── config-fields.md
-│   ├── api-reference.md
-│   └── harness-plugin-spec.md
-├── LICENSE                    # MIT
-└── README.md
+# 5. 人确认（面板上点，或让 agent 调）
+harness_confirm_deploy    projectId=my-app sandbox=keep
 ```
 
-## 验证记录
+---
 
-- 使用 DSH `0.2.2-rc.5` 配套的共享依赖重装后，`npm run typecheck` 与 `npm run build` 均通过
-- 本地冒烟测试 126 项全部通过：`node _smoke/smoke.mjs`（49 项，v1.1.0 基线）、`node _smoke/smoke2.mjs`（77 项，v1.2.0 能力）
-- 真实部署验证（Ubuntu 24.04 + MySQL/Redis/nginx + Python venv + systemd）：13 步全绿、健康检查 200、`awaiting_confirm` → 确认 → `active` 闭环、报告/权限文档/4 个脚本落盘并可直接执行
-- 面板 7 个标签页与报告 Markdown 渲染、文档名称列、`POST /api/confirm` 均在真实浏览器里点过
-- 市场索引通过官方校验器验证，raw URL 可访问
+## 页面访问
+
+面板有两个入口，看的是同一份数据。
+
+### 1. DSH 内的「部署」页面（默认）
+
+重启 DSH 后，**对话页面右上角**会出现「部署」按钮（会话头部的 utilities 区）。点一下切到部署面板，再点一下回到对话——它不再占用左侧菜单栏的位置。
+
+页面结构与下面第 2 种完全一致：顶部标题栏、6 个 KPI 卡片、7 个标签页。
+
+### 2. 浏览器面板（独立 Web 页面）
+
+插件启动时会在本机起一个只监听回环地址的 HTTP 服务：
+
+```
+http://127.0.0.1:7317
+```
+
+端口被占用时会自动往后找（最多 12 个）。用 `harness_dashboard` 可以拿到当前实际地址。
+
+面板里每个页面右上角都有「**在浏览器打开**」按钮：优先用 DSH 内置浏览器（右侧边栏的 browser 标签页）打开，没有该能力时才退回系统浏览器。
+
+### 面板包含什么
+
+| 标签页 | 内容 |
+|---|---|
+| 概览 | 6 个 KPI（服务器 / 项目 / 版本记录 / 待确认 / 报告 / 权限文档）+ 待确认卡片（可直接点「确认部署完成」）+ 最近部署 |
+| 部署历史 | 全量发布时间线：时间、项目、服务器、部署路径、端口、状态（已上线 / 待确认 / 已回滚 / 失败）、版本号 |
+| 任务进度 | 每次部署的步骤时间线 + 实时日志（2.5 秒轮询） |
+| 部署报告 | 文档表：**文档名称**（取自 Markdown 标题）、时间、项目、版本、大小、查看 / 原文；右侧渲染 Markdown |
+| 权限文档 | 同上，列出权限与系统变更记录 |
+| 项目 | 每个项目的配置摘要：源码方式、构建位置、部署路径、端口、服务单元、健康检查、保留版本、环境变量键名 |
+| 服务器 | 已登记的 SSH 目标 |
+
+> 「查看」在面板内渲染 Markdown；「原文」直接打开 `.md` 文件，方便复制或转存。
+
+---
+
+## 工具清单（26 个）
+
+**服务器** `harness_configure_server`、`harness_test_connection`、`harness_list_servers`、`harness_remove_server`
+
+**项目** `harness_save_project`、`harness_validate_config`、`harness_list_projects`、`harness_get_project`、`harness_remove_project`
+
+**部署** `harness_deploy_plan`、`harness_deploy`、`harness_rollback`、`harness_list_releases`、`harness_batch_operation`
+
+**确认** `harness_confirm_deploy`、`harness_pending_confirmations`
+
+**进度与报告** `harness_deploy_progress`、`harness_deploy_report`、`harness_deploy_permissions`、`harness_deploy_history`
+
+**运维** `harness_service_control`、`harness_read_logs`、`harness_resource_overview`
+
+**面板与审计** `harness_dashboard`、`harness_audit_log`、`harness_deploy_status`
+
+所有工具返回统一结构：`{"ok": true, "data": "<JSON 字符串>", "error": ""}`。
+
+---
+
+## 部署流水线
+
+```
+connect → preflight → fetch → pre_deploy? → install → build? → post_deploy?
+        → stop_old? → activate(current 软链) → start → health → facts → scripts → prune
+        → 报告 + 权限记录 → 待确认
+```
+
+- `install` / `build` 在 `cwd = releasePath` 下执行；`buildOn=local` 时这两步改在本机沙箱里跑，服务器上只解包产物。
+- `post_deploy` 与构建位置无关，始终在切换 `current` 之前执行（写配置、装 nginx 站点、建 systemd unit 都放这里）。
+- `start` / `stop` **不注入** 项目环境变量，也不在 `runDir` 下执行，所以命令里要自己 `cd`。
+- 健康检查从服务器本机发起：`http://127.0.0.1:<port><path>`。
+- 新版本上线后，同项目其它仍处于「待确认」的旧记录会被自动标记为 `active`（`supersededBy` 指向上位版本），不会在面板里越积越多。
+
+---
+
+## 交付物
+
+部署成功后，服务器上会有：
+
+```
+<remotePath>/
+├── releases/<release-id>/      代码与产物
+├── current -> releases/...     当前版本
+├── shared/                     跨版本共享（venv、日志、配置等，视项目而定）
+├── scripts/
+│   ├── start.sh  stop.sh  restart.sh  status.sh
+└── reports/
+    ├── <release-id>.md                 部署报告
+    └── <release-id>-permissions.md     权限与系统变更记录
+```
+
+`status.sh` 会打印：服务单元状态、端口监听、`current` 指向、健康检查结果。这些脚本可以直接 `bash scripts/status.sh` 用，也可以接进监控。
+
+---
+
+## 配置字段
+
+插件级（DSH 配置）：
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `dataDir` | `~/.dsh-deploy-plugin` | 数据目录 |
+| `sshTimeout` | `15` | SSH 连接超时（秒） |
+| `maxParallel` | `4` | 批量操作并发 |
+| `dashboardEnabled` | `true` | 是否启动本地面板 |
+| `dashboardPort` | `7317` | 面板起始端口 |
+| `dashboardBind` | `127.0.0.1` | 面板监听地址 |
+
+项目级常用字段：`codeSource`、`repoUrl`/`localPath`、`remotePath`、`runDir`、`installCommand`、`buildCommand`、`startCommand`、`stopCommand`、`restartCommand`、`serviceManager`、`serviceName`、`services`、`port`、`env`、`healthCheck`、`preDeployCommand`、`postDeployCommand`、`snapshotFiles`、`buildOn`、`sandboxExcludes`、`reportUpload`、`confirmAfterDeploy`、`generateScripts`、`scriptDir`、`keepReleases`、`rollbackOnFailure`、各步骤超时。
+
+完整字段说明见 [`docs/config-fields.md`](docs/config-fields.md)，工具与 HTTP API 见 [`docs/api-reference.md`](docs/api-reference.md)。
+
+---
+
+## 面板 HTTP API
+
+只监听回环地址，页面的数据都从这里来；也可以自己脚本化调用。
+
+| 方法与路径 | 说明 |
+|---|---|
+| `GET /` | 面板页面 |
+| `GET /api/health` | 面板存活 |
+| `GET /api/state` | 概览 + 服务器 + 项目 + 历史 + 任务 + 报告（环境变量只返回键名） |
+| `GET /api/history?limit=` | 部署历史 |
+| `GET /api/jobs?limit=` | 最近任务 |
+| `GET /api/jobs/<releaseId>` | 单次任务的步骤与日志 |
+| `GET /api/reports?projectId=` | 报告 / 权限文档列表（含 `title`、`kind`、`size`） |
+| `GET /api/reports/<projectId>/<releaseId>?format=md` | 报告原文 |
+| `GET /api/permissions/<projectId>/<releaseId>?format=md` | 权限记录原文 |
+| `POST /api/confirm` | `{projectId, releaseId, sandbox}` 确认部署并处置沙箱 |
+
+---
+
+## 安全说明
+
+- 服务器密码与 `env` 值用 AES-256-GCM 加密后落盘（`enc:v1:<iv>.<tag>.<ct>`），密钥是 `dataDir/.master.key`。
+- 报告、面板、日志里出现的密码与环境变量值会被替换为 `******`；`/api/state` 只返回环境变量的**键名**。
+- 工具调用会写审计日志（`audit.jsonl`）。
+- 面板默认只绑定 `127.0.0.1`，不要改成 `0.0.0.0` 暴露到公网。
+- 部署命令会做危险命令校验（例如拒绝 `rm -rf /`）。
+
+---
+
+## 开发
+
+```bash
+npm install            # 或复用已装依赖
+npx tsc -p tsconfig.build.json     # 产出 lib/
+```
+
+源码结构：
+
+```
+src/
+├── index.ts       Cordis 入口：配置、加载 store、注册工具与面板
+├── engine.ts      部署引擎（流水线、回滚、确认、报告）
+├── ssh.ts         SSH 会话封装（连接、执行、上传、日志流）
+├── store.ts       配置与审计持久化
+├── crypto.ts      敏感字段加解密
+├── progress.ts    进度事件账本
+├── report.ts      部署报告与权限记录
+├── scripts.ts     启停脚本生成
+├── server.ts      本地面板（HTTP + 页面）
+├── tools.ts       26 个工具定义
+├── types.ts       类型与默认值
+├── validator.ts   配置与命令校验
+└── errors.ts      错误码
+client.js          DSH 内嵌页面（会话顶部入口 + 部署面板）
+```
+
+改完 `src/` 记得重新 `tsc` 并把 `lib/` 一起提交；改动 `client.js` 需要重启 DSH 才会加载。
+
+---
 
 ## 已知限制
 
-- 仅支持 SSH 密码认证，不支持私钥或跳板机。
-- `sudo -n` 需要目标机预先配置免密 sudo；插件不会修改 `sudoers`。
-- `upload` 模式排除 `.git`、`node_modules`、`dist` 等目录，不做差量同步。
-- 本机沙箱用的是本机同样的 `installCommand` / `buildCommand`，因此宿主机需要装好对应的包管理器；沙箱不会自动安装 Node/Python 运行时。
-- DSH 内嵌页面需要重启 DSH 才会加载更新后的 `client.js`；独立面板（`127.0.0.1:7317`）不受影响。
-- DSH 预览版迭代快，升级 Harness 后请重新运行 `npm run typecheck` 确认 API 兼容。
+- 只支持 SSH **密码**认证，不支持私钥与跳板机。
+- `sudo` 需要免密或通过环境变量提供密码（插件会把它写进服务器的临时文件后删除）。
+- 面板只监听回环地址；不支持多用户与登录鉴权。
+- 本机构建沙箱不会自动安装 Node / Python 运行时，需要本机已具备。
+- DSH 内嵌页面改动后必须重启 DSH 才生效；独立面板刷新即可。
 
-## 维护者更新流程
+---
 
-本仓库已是可分发 bundle：`package.json` 声明 `dsh.bundle.patch` 指向 `cordis.patch.yml`，`engines.dsh` 覆盖 rc.5 与 alpha 两条版本线，dsh 共享包放在 `peerDependencies`。修改源码后必须重新编译并提交 `lib/`，否则 git 安装运行的仍是旧代码：
+## License
 
-```sh
-npm install
-npm run build
-git add -A && git commit -m "update plugin" && git push
-```
-
-发版时还需递增 `package.json` 的 `version`，更新 `site/index.json` 的 `version`、`publishTimestamp`（Unix 秒）与 `source.commit`（指向包含该版本代码的提交），并重新用官方校验器验证索引。
-
-## 许可证
-
-[MIT](LICENSE) © 2026 lgk2019
+MIT
