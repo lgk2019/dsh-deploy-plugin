@@ -17,17 +17,17 @@
       },
       "description": {
         "en": "Configure servers, deploy projects (local upload, git clone, or a local sandbox build) with one click, follow live progress, read a Markdown deployment report, roll back on failure, and run daily operations from a Harness session or the built-in dashboard. Passwords and env values are encrypted at rest.",
-        "zh": "在 Harness 会话或内置面板中配置服务器、一键部署（本机上传 / 远程仓库拉取 / 本机沙箱打包）、实时查看进度与部署报告、失败自动回滚，并完成日常运维。密码与环境变量加密落盘。"
+        "zh": "配置服务器，一键部署项目（本机上传 / git 拉取 / 本机沙箱构建），实时跟踪进度，生成 Markdown 部署报告与独立的权限与系统变更记录，部署完成后由操作员在面板确认并决定是否保留构建沙箱，失败自动回滚。"
       },
       "icon": "icons/dsh-deploy-plugin.svg",
       "versions": [
         {
-          "version": "1.0.1",
-          "publishTimestamp": 1796277287,
+          "version": "1.2.3",
+          "publishTimestamp": 1796291426,
           "source": {
             "type": "git",
             "url": "https://github.com/lgk2019/dsh-deploy-plugin",
-            "commit": "047c9044269633af613ad4b9575413d702d43600"
+            "commit": "430819791ec6608fb6e9f07ff9a6c3b52c03621c"
           },
           "engines": {
             "dsh": ">=0.2.2-rc.5 <0.3.0 || >=0.2.3-alpha.3 <0.3.0"
