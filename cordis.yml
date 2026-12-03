@@ -1,0 +1,9 @@
+- insert:
+    - id: dsh-deploy-plugin
+      # Relative to this cordis.yml; Harness converts it to a file URL at load time.
+      name: './src/index.ts'
+      config:
+        # ~ expands via HOME / USERPROFILE in src/index.ts; no machine-specific path.
+        dataDir: '~/.dsh-deploy-plugin'
+        sshTimeout: 15
+        maxParallel: 4

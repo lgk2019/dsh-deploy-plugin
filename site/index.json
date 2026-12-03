@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "title": {
+    "en": "DeepSeek Harness Plugins",
+    "zh": "DeepSeek Harness 插件"
+  },
+  "description": {
+    "en": "Installable bundles for DeepSeek Harness.",
+    "zh": "可安装的 DeepSeek Harness 插件组合包。"
+  },
+  "plugins": [
+    {
+      "name": "dsh-deploy-plugin",
+      "title": {
+        "en": "Harness Deploy Kit",
+        "zh": "Harness 部署助手"
+      },
+      "description": {
+        "en": "Configure servers, deploy projects with one click, roll back on failure, and run daily operations from a Harness session. Passwords and env values are encrypted at rest.",
+        "zh": "在 Harness 会话中配置服务器、一键部署多项目、失败自动回滚，并完成日常运维。密码与环境变量加密落盘。"
+      },
+      "icon": "icons/dsh-deploy-plugin.svg",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1796275877,
+          "source": { "type": "npm" },
+          "engines": { "dsh": ">=0.2.3-alpha.3 <0.3.0" }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+# Bundle layer: referenced by package.json dsh.bundle.patch.
+# The plugin is addressed by package name so Node resolves the installed package.
+- insert:
+    - id: dsh-deploy-plugin
+      name: dsh-deploy-plugin
+      config:
+        dataDir: '~/.dsh-deploy-plugin'
+        sshTimeout: 15
+        maxParallel: 4
