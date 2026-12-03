@@ -171,9 +171,13 @@ window.__ModuleLoader__.load({
 
     function ensureStyle() {
       const id = 'dsh-deploy-style'
-      if (document.getElementById(id)) return
+      const version = '1.6.0'
+      const existing = document.getElementById(id)
+      if (existing && existing.getAttribute('data-v') === version) return
+      if (existing) existing.parentNode.removeChild(existing)
       const style = document.createElement('style')
       style.id = id
+      style.setAttribute('data-v', version)
       style.textContent = `
 .dp{--bg:var(--dsw-alias-bg-base,#0b0d12);--card:var(--dsw-alias-bg-elevated,#12151c);--line:var(--dsw-alias-border-subtle,#232833);--fg:var(--dsw-alias-text-primary,#e6e9f0);--dim:var(--dsw-alias-text-secondary,#8b93a7);--acc:var(--dsw-alias-accent,#4c8dff);
   position:relative;min-height:100%;max-height:100%;overflow:auto;background:var(--bg);color:var(--fg);font:13px/1.55 -apple-system,"Segoe UI",system-ui,sans-serif;padding:16px 18px 28px}
@@ -217,8 +221,14 @@ window.__ModuleLoader__.load({
 .dp .card h2 .sp{flex:1}
 .dp .split{display:flex;flex-wrap:nowrap;gap:14px;align-items:flex-start}
 .dp .split>.card{flex:1 1 0;min-width:0;margin-bottom:0}
+.dp .split-cell{flex:1 1 0%;min-width:0;width:0;overflow:hidden}
+.dp .split-cell>.card{margin-bottom:0}
 .dp .split table{font-size:11.5px}
 .dp .split td.doc-name{width:auto;max-width:150px}
+.dp .health{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;font-family:Consolas,ui-monospace,monospace;font-size:11.5px;word-break:break-all}
+.dp .health.ok{color:#28c76f;text-decoration-color:#28c76f}
+.dp .health.wait{color:#f0a30a;text-decoration-color:#f0a30a}
+.dp .health.bad{color:#ff5c5c;text-decoration-color:#ff5c5c}
 .dp .empty{color:var(--dim);text-align:center;padding:22px}
 .dp .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
 .dp .kv{display:grid;grid-template-columns:96px 1fr;gap:4px 10px;font-size:12px}
@@ -310,11 +320,26 @@ window.__ModuleLoader__.load({
       return out.join('\n')
     }
 
+    // 与 Web 面板同一套时间显示：服务端是本地时区，客户端直接按本地时区格式化 ISO 串
+    function fmtTime(iso) {
+      if (!iso) return '—'
+      const date = new Date(iso)
+      if (isNaN(date.getTime())) return String(iso)
+      const pad = n => String(n).padStart(2, '0')
+      return date.getFullYear() + '/' + (date.getMonth() + 1) + '/' + date.getDate() + ' ' +
+        pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds())
+    }
+
+    // 绿色=已上线/成功，黄色=待确认/进行中/已回滚，红色=失败
+    function statusClass(status) {
+      if (status === 'active' || status === 'success' || status === 'ok') return 'ok'
+      if (status === 'awaiting_confirm' || status === 'building' || status === 'running' || status === 'rolled_back') return 'wait'
+      return 'bad'
+    }
+
     function badge(status) {
       // 任务状态用 success，发布状态用 active；两者都算“绿色成功”
-      const okSet = status === 'active' || status === 'success' || status === 'ok'
-      const waitSet = status === 'awaiting_confirm' || status === 'building' || status === 'running'
-      const cls = okSet ? 'ok' : waitSet ? 'wait' : 'bad'
+      const cls = statusClass(status)
       const label = status === 'active' ? '已上线'
         : status === 'success' ? '成功'
           : status === 'awaiting_confirm' ? '待确认'
@@ -360,15 +385,21 @@ window.__ModuleLoader__.load({
         h('div', { className: 'body', style: props.flush ? { padding: 0 } : undefined }, props.children))
     }
 
-    // 文档列表 + 内容：未查看时表格占满整行；点“查看”后左右各一半，右栏右上角「取消查看」收起
+    // 文档列表 + 内容：未查看时表格占满整行；点“查看”后左右各一半，右栏右上角「取消查看」收起。
+    // 这里用内联 flex 而不是只靠 class，避免外层容器（会话视图 / 面板）的样式把两栏压成上下排列。
+    const SPLIT_STYLE = { display: 'flex', flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'flex-start', gap: 14 }
+    const SPLIT_CELL = { flex: '1 1 0%', minWidth: 0, width: 0 }
+
     function DocPane(props) {
       const table = h(DocTable, { t: props.t, title: props.title, rows: props.rows, onView: props.onView })
-      if (!props.doc) return table
+      if (!props.doc) return h('div', { style: { display: 'block', width: '100%' } }, table)
       const detail = h(Card, {
         title: props.t.content,
         actions: h('button', { className: 'sm', onClick: props.onClose }, props.t.cancelView)
       }, h('div', { className: 'md', dangerouslySetInnerHTML: { __html: mdToHtml(props.doc) } }))
-      return h('div', { className: 'split' }, table, detail)
+      return h('div', { className: 'split', style: SPLIT_STYLE },
+        h('div', { className: 'split-cell', style: SPLIT_CELL }, table),
+        h('div', { className: 'split-cell', style: SPLIT_CELL }, detail))
     }
 
     function DocTable(props) {
@@ -398,6 +429,7 @@ window.__ModuleLoader__.load({
 
     function Overview(props) {
       const rows = props.history.slice(0, 8)
+      const nameOf = props.nameOf || (id => id)
       return h('div', null,
         props.pending.length ? h(Card, { title: props.t.awaiting + '（' + props.pending.length + '）' },
           h('div', null, props.pending.map((row, index) => h('div', {
@@ -405,7 +437,7 @@ window.__ModuleLoader__.load({
             style: { display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--line)' }
           },
             h('div', { style: { flex: 1 } },
-              h('div', null, row.projectId + ' @ ' + (row.host || '') + ' · ' + row.releaseId),
+              h('div', null, nameOf(row.projectId) + ' @ ' + (row.host || '') + ' · ' + row.releaseId),
               h('div', { className: 'mono' }, String(row.remotePath || '') + ' :' + String(row.port || ''))),
             h('button', { className: 'primary sm', onClick: () => props.onConfirm(row) }, props.t.confirm))))) : null,
         h(Card, { title: props.t.recent, flush: true },
@@ -413,8 +445,8 @@ window.__ModuleLoader__.load({
             h('thead', null, h('tr', null,
               h('th', null, props.t.time), h('th', null, props.t.project), h('th', null, props.t.status), h('th', null, props.t.version))),
             h('tbody', null, rows.map((row, index) => h('tr', { key: index },
-              h('td', { className: 'mono' }, String(row.createdAt || '').slice(0, 19).replace('T', ' ')),
-              h('td', null, row.projectId + ' @ ' + (row.host || '')),
+              h('td', { className: 'mono' }, fmtTime(row.createdAt)),
+              h('td', { className: 'doc-proj' }, nameOf(row.projectId) + ' @ ' + (row.host || '')),
               h('td', null, badge(row.status)),
               h('td', { className: 'mono' }, row.releaseId))))) :
             h('div', { className: 'empty' }, props.t.emptyJobs)))
@@ -422,61 +454,77 @@ window.__ModuleLoader__.load({
 
     function History(props) {
       const rows = props.history
+      const nameOf = props.nameOf || (id => id)
       return h(Card, { title: props.t.tabHistory + '（' + rows.length + '）', flush: true },
         rows.length ? h('table', null,
           h('thead', null, h('tr', null,
             h('th', null, props.t.time), h('th', null, props.t.project), h('th', null, '服务器'),
-            h('th', null, props.t.path), h('th', null, props.t.port), h('th', null, props.t.status),
-            h('th', null, props.t.version))),
+            h('th', null, props.t.path), h('th', null, props.t.port), h('th', null, props.t.version),
+            h('th', null, props.t.status))),
           h('tbody', null, rows.map((row, index) => h('tr', { key: index },
-            h('td', { className: 'mono' }, String(row.createdAt || '').slice(0, 19).replace('T', ' ')),
-            h('td', null, row.projectId),
+            h('td', { className: 'mono' }, fmtTime(row.createdAt)),
+            h('td', { className: 'doc-proj' }, nameOf(row.projectId)),
             h('td', null, row.host || ''),
             h('td', { className: 'mono' }, row.remotePath || ''),
             h('td', null, String(row.port || '')),
-            h('td', null, badge(row.status)),
-            h('td', { className: 'mono' }, row.releaseId))))) :
+            h('td', { className: 'mono' }, row.releaseId),
+            h('td', null, badge(row.status)))))) :
           h('div', { className: 'empty' }, props.t.emptyJobs))
     }
 
     function Tasks(props) {
       const jobs = props.jobs
       if (!jobs.length) return h(Card, { title: props.t.tabTasks }, h('div', { className: 'empty' }, props.t.emptyJobs))
+      // /api/jobs/<id> 只返回 {releaseId, events, summary}，状态与步骤都在 summary 里
+      const detail = props.detail || null
+      const sum = (detail && (detail.summary || detail)) || {}
+      const status = sum.status || (detail && detail.status) || ''
+      const steps = sum.steps || sum.summarySteps || (detail && detail.steps) || []
+      const events = (detail && detail.events) || []
       return h('div', { className: 'grid' },
         h(Card, { title: props.t.tabTasks + '（' + jobs.length + '）', flush: true },
           h('table', null, h('tbody', null, jobs.map((job, index) => h('tr', {
-            key: index,
-            style: { cursor: 'pointer' },
+            key: job.releaseId || index,
+            style: { cursor: 'pointer', background: props.activeId === job.releaseId ? 'rgba(76,141,255,.10)' : undefined },
             onClick: () => props.onPick(job.releaseId)
           },
             h('td', null, h('div', null, badge(job.status || job.summaryStatus || ''), ' ', h('span', { className: 'mono' }, job.releaseId)),
-              h('div', { className: 'mono' }, String(job.updatedAt || '').slice(0, 19).replace('T', ' ')))))))),
+              h('div', { className: 'mono' }, fmtTime(job.updatedAt)))))))),
         h(Card, { title: props.t.logs },
-          props.detail
+          detail
             ? h('div', null,
               h('div', { className: 'kv', style: { marginBottom: 10 } },
-                h('div', { className: 'k' }, props.t.status), h('div', null, badge(props.detail.status || props.detail.summaryStatus || '')),
-                h('div', { className: 'k' }, props.t.steps), h('div', null, String((props.detail.steps || []).length))),
-              h('pre', null, (props.detail.events || []).map(e =>
-                String(e.ts || '').slice(11, 19) + ' [' + e.type + '] ' + (e.step || '') + ' ' + (e.message || '')).join('\n')))
+                h('div', { className: 'k' }, props.t.status), h('div', null, badge(status)),
+                h('div', { className: 'k' }, props.t.steps), h('div', null, String(steps.length)),
+                h('div', { className: 'k' }, '当前步骤'), h('div', null, sum.currentStep || '—'),
+                h('div', { className: 'k' }, '最后消息'), h('div', null, sum.lastMessage || '—')),
+              h('pre', null, events.map(e =>
+                fmtTime(e.ts).slice(11) + ' [' + e.type + '] ' + (e.step || '') + ' ' + (e.message || '')).join('\n')))
             : h('div', { className: 'empty' }, props.t.emptyPick)))
     }
 
     function Projects(props) {
       const rows = props.projects
       if (!rows.length) return h(Card, { title: props.t.tabProjects }, h('div', { className: 'empty' }, '还没有项目。'))
-      return h('div', { className: 'grid' }, rows.map((p, index) => h(Card, { key: index, title: p.id },
-        h('div', { className: 'kv' },
-          h('div', { className: 'k' }, '名称'), h('div', null, p.name || ''),
-          h('div', { className: 'k' }, props.t.source), h('div', null, p.codeSource || ''),
-          h('div', { className: 'k' }, props.t.buildOn), h('div', null, p.buildOn || 'server'),
-          h('div', { className: 'k' }, props.t.path), h('div', { className: 'mono' }, p.remotePath || ''),
-          h('div', { className: 'k' }, props.t.port), h('div', null, String(p.port || '')),
-          h('div', { className: 'k' }, props.t.services), h('div', null, (p.services || []).join(', ') || '—'),
-          h('div', { className: 'k' }, props.t.health), h('div', null, (p.healthCheck && p.healthCheck.path) || '—'),
-          h('div', { className: 'k' }, '环境变量'), h('div', null, (p.envKeys || []).length + ' 个（值已加密）'),
-          h('div', { className: 'k' }, '保留版本'), h('div', null, String(p.keepReleases || '')),
-          h('div', { className: 'k' }, '确认门'), h('div', null, p.confirmAfterDeploy ? '开' : '关')))))
+      return h('div', { className: 'grid' }, rows.map((p, index) => {
+        const health = (p.healthCheck && p.healthCheck.path) || '—'
+        const status = p.lastStatus || ''
+        return h(Card, { key: index, title: p.name || p.id },
+          h('div', { className: 'kv' },
+            h('div', { className: 'k' }, props.t.status), h('div', null, status ? badge(status) : '—'),
+            h('div', { className: 'k' }, '项目 id'), h('div', { className: 'mono' }, p.id),
+            h('div', { className: 'k' }, props.t.source), h('div', null, p.codeSource || ''),
+            h('div', { className: 'k' }, props.t.buildOn), h('div', null, p.buildOn || 'server'),
+            h('div', { className: 'k' }, props.t.path), h('div', { className: 'mono' }, p.remotePath || ''),
+            h('div', { className: 'k' }, props.t.port), h('div', null, String(p.port || '')),
+            h('div', { className: 'k' }, props.t.services), h('div', null, (p.services || []).join(', ') || '—'),
+            // 健康检查那一行：下划线颜色跟随项目状态（绿=已上线/成功，黄=待确认/进行中/已回滚，红=失败）
+            h('div', { className: 'k' }, props.t.health),
+            h('div', { className: 'health ' + statusClass(status), title: health }, health),
+            h('div', { className: 'k' }, '环境变量'), h('div', null, (p.envKeys || []).length + ' 个（值已加密）'),
+            h('div', { className: 'k' }, '保留版本'), h('div', null, String(p.keepReleases || '')),
+            h('div', { className: 'k' }, '确认门'), h('div', null, p.confirmAfterDeploy ? '开' : '关')))
+      }))
     }
 
     function Servers(props) {
@@ -511,6 +559,10 @@ window.__ModuleLoader__.load({
       const reports = (data.reports || []).filter(r => r.kind !== 'permissions')
       const perms = (data.reports || []).filter(r => r.kind === 'permissions')
       const pending = history.filter(row => row.status === 'awaiting_confirm')
+      // 部署历史里只显示项目名称（FastAPIWebAdmin），而不是 projectId
+      const names = {}
+      for (const p of (data.projects || [])) names[p.id] = p.name || p.id
+      const nameOf = id => names[id] || id
 
       const flash = message => {
         setNote(message)
@@ -555,11 +607,12 @@ window.__ModuleLoader__.load({
       let body = null
       if (state.error) body = h('div', { className: 'err' }, state.error)
       else if (!state.data) body = h('div', { className: 'empty' }, t.connecting)
-      else if (tab === 'overview') body = h(Overview, { t, history, pending, onConfirm: confirm })
-      else if (tab === 'history') body = h(History, { t, history })
+      else if (tab === 'overview') body = h(Overview, { t, history, pending, nameOf, onConfirm: confirm })
+      else if (tab === 'history') body = h(History, { t, history, nameOf })
       else if (tab === 'tasks') body = h(Tasks, {
         t,
         jobs: data.jobs || [],
+        activeId: jobId,
         detail: jobId ? jobState.data : null,
         onPick: id => setJobId(id)
       })
