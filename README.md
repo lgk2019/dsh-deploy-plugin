@@ -39,7 +39,7 @@ plugin_manager install_bundle(file:/绝对路径/dsh-deploy-plugin-<version>.tgz
 plugin_manager install_bundle(target:github:lgk2019/dsh-deploy-plugin)
 ```
 
-装完后重启 DSH，会话页面顶部就会出现「部署」入口。插件数据默认在 `~/.dsh-deploy-plugin/`：
+装完后重启 DSH，对话页面顶部的视图标签页里就会出现「部署」。插件数据默认在 `~/.dsh-deploy-plugin/`：
 
 ```
 ~/.dsh-deploy-plugin/
@@ -86,9 +86,9 @@ harness_confirm_deploy    projectId=my-app sandbox=keep
 
 面板有两个入口，看的是同一份数据。
 
-### 1. DSH 内的「部署」页面（默认）
+### 1. DSH 内的「部署」视图（默认）
 
-重启 DSH 后，**对话页面右上角**会出现「部署」按钮（会话头部的 utilities 区）。点一下切到部署面板，再点一下回到对话——它不再占用左侧菜单栏的位置。
+重启 DSH 后，**对话页面顶部的视图标签页**里会多出一个「部署」，与「对话 / 轨迹 / 上下文」并排（注册在 `conversation.view` 列表槽，`id=deploy`、`order=50`）。点这个标签页就切到部署视图，点回「对话」即可返回——既不占用左侧菜单栏，也不需要额外的按钮。
 
 页面结构与下面第 2 种完全一致：顶部标题栏、6 个 KPI 卡片、7 个标签页。
 
@@ -248,7 +248,7 @@ src/
 ├── types.ts       类型与默认值
 ├── validator.ts   配置与命令校验
 └── errors.ts      错误码
-client.js          DSH 内嵌页面（会话顶部入口 + 部署面板）
+client.js          DSH 内嵌页面（对话顶部的「部署」视图标签页）
 ```
 
 改完 `src/` 记得重新 `tsc` 并把 `lib/` 一起提交；改动 `client.js` 需要重启 DSH 才会加载。

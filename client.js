@@ -1,8 +1,8 @@
 /**
  * dsh-deploy-plugin —— DSH 客户端页面（Web）。
  *
- * 入口点放在对话页面顶部（会话头部的 utilities 区），点击后由
- * `ctx.layout.selectPanel('deploy')` 切到本插件注册的全局面板，再点一次返回对话。
+ * 注册成会话视图标签页（`conversation.view` 列表槽，id=`deploy`），与「对话 / 轨迹 /
+ * 上下文」并排出现在对话页面顶部，点击即切换到本视图，不需要额外按钮或侧边栏入口。
  * 页面布局与本地面板（lib/server.ts 生成的 HTML）保持一致：同一套 KPI 卡片、
  * 标签页与表格结构，只是数据通过 loopback HTTP API 取回。
  */
@@ -174,7 +174,7 @@ window.__ModuleLoader__.load({
       style.id = id
       style.textContent = `
 .dp{--bg:var(--dsw-alias-bg-base,#0b0d12);--card:var(--dsw-alias-bg-elevated,#12151c);--line:var(--dsw-alias-border-subtle,#232833);--fg:var(--dsw-alias-text-primary,#e6e9f0);--dim:var(--dsw-alias-text-secondary,#8b93a7);--acc:var(--dsw-alias-accent,#4c8dff);
-  position:absolute;inset:0;overflow:auto;background:var(--bg);color:var(--fg);font:13px/1.55 -apple-system,"Segoe UI",system-ui,sans-serif;padding:16px 18px 28px}
+  position:relative;min-height:100%;max-height:100%;overflow:auto;background:var(--bg);color:var(--fg);font:13px/1.55 -apple-system,"Segoe UI",system-ui,sans-serif;padding:16px 18px 28px}
 .dp *{box-sizing:border-box}
 .dp h1{font-size:15px;margin:0;font-weight:600}
 .dp h2{font-size:13px;margin:0;padding:10px 14px;border-bottom:1px solid var(--line);font-weight:600;color:var(--fg)}
@@ -566,45 +566,20 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function HeaderButton(props) {
-      const ctx = props.ctx
-      const [active, setActive] = React.useState(null)
-      React.useEffect(() => {
-        let alive = true
-        const read = () => {
-          try {
-            const info = ctx.layout && ctx.layout.panelInfo
-            if (info && typeof info === 'function') info(s => { if (alive) setActive(s.activePanelId === PANEL_ID) })
-          } catch { /* ignore */ }
-        }
-        read()
-        return () => { alive = false }
-      }, [ctx])
-      const label = props.t.panel
-      return h('button', {
-        className: 'dp-hdr-btn',
-        title: active ? '返回对话' : '打开部署面板',
-        onClick: () => { try { ctx.layout.selectPanel(active ? null : PANEL_ID) } catch { /* ignore */ } }
-      }, label)
-    }
-
     return {
       inject: ['slots', 'layout'],
       apply(ctx) {
         hostCtx = ctx
         ensureStyle()
-        ctx.slots.inject('main', () => ctx.slots.register({
-          name: 'main',
-          key: PANEL_ID,
-          locale: 'dsh-deploy-plugin',
-          store: undefined
-        }, () => h(ErrorBoundary, null, () => h(DeployPage, { t: TEXT.zh }))))
-        ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
-          name: 'conversation.session.header.utilities',
-          id: 'deploy-entry',
-          order: 30,
+        // 注册成会话视图标签页：与「对话 / 轨迹 / 上下文」同一排（conversation.view 列表槽），
+        // 由宿主按 id 作为 tab key、按 order 排序、点击后切到本视图。
+        ctx.slots.inject('conversation.view', () => ctx.slots.register({
+          name: 'conversation.view',
+          id: PANEL_ID,
+          order: 50,
+          label: () => TEXT.zh.panel,
           locale: 'dsh-deploy-plugin'
-        }, () => h(HeaderButton, { ctx, t: TEXT.zh })))
+        }, () => h(ErrorBoundary, null, () => h(DeployPage, { t: TEXT.zh }))))
       }
     }
   }
