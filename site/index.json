@@ -22,6 +22,18 @@
       "icon": "icons/dsh-deploy-plugin.svg",
       "versions": [
         {
+          "version": "1.7.1",
+          "publishTimestamp": 1796305497,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lgk2019/dsh-deploy-plugin",
+            "commit": "834778c8cd17d14dc565a720b5fca42f2b3cbb36"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5 <0.3.0 || >=0.2.3-alpha.3 <0.3.0"
+          }
+        },
+        {
           "version": "1.6.1",
           "publishTimestamp": 1796305009,
           "source": {
