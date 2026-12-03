@@ -59,6 +59,16 @@ export interface ProjectConfig {
     sandboxExcludes: string[];
     /** Upload the generated report to <remotePath>/reports/<releaseId>.md. */
     reportUpload: boolean;
+    /** systemd / pm2 unit names this project owns; used by status, reports and the permission doc. */
+    services: string[];
+    /** Ask the operator to confirm a finished deploy in the panel before it counts as accepted. */
+    confirmAfterDeploy: boolean;
+    /** Write start/stop/restart/status helper scripts into scriptDir on the server. */
+    generateScripts: boolean;
+    /** Where the helper scripts go; empty means <remotePath>/scripts. */
+    scriptDir: string;
+    /** Absolute server paths whose content is embedded in the deployment report. */
+    snapshotFiles: string[];
     description: string;
     tags: string[];
     enabled: boolean;
@@ -72,7 +82,7 @@ export interface ReleaseRecord {
     createdAt: string;
     commit: string;
     source: string;
-    status: 'building' | 'active' | 'failed' | 'rolled_back';
+    status: 'building' | 'awaiting_confirm' | 'active' | 'failed' | 'rolled_back';
     previousRelease: string;
     /** Resolved deploy mode for this release: local upload or git pull. */
     mode?: string;
@@ -80,6 +90,20 @@ export interface ReleaseRecord {
     buildOn?: string;
     /** Generated report path on the deploying machine. */
     reportPath?: string;
+    /** Permission / system-change document path on the deploying machine. */
+    permissionsPath?: string;
+    /** Helper scripts directory on the server. */
+    scriptsPath?: string;
+    /** Local sandbox kept for the next build (only when the operator asked to keep it). */
+    sandboxPath?: string;
+    /** Sandbox decision: keep for reuse, or removed. */
+    sandboxDecision?: 'keep' | 'remove' | '';
+    /** When the operator confirmed the deploy in the panel. */
+    confirmedAt?: string;
+    /** Newer release that replaced this one before it was confirmed. */
+    supersededBy?: string;
+    /** Probe results captured right after the service came up. */
+    facts?: Record<string, string>;
 }
 export interface StepResult {
     step: string;

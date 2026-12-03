@@ -61,7 +61,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const engine = new DeployEngine(store, pluginConfig, progress, reports)
 
   const dashboard = new Dashboard(
-    { store, progress, reports, status: () => engine.status() },
+    {
+      store, progress, reports, engine,
+      status: () => ({ ...engine.status(), reportsDir: `${pluginConfig.dataDir}/reports`, progressDir: `${pluginConfig.dataDir}/progress` }),
+    },
     { enabled: config.dashboardEnabled !== false, bind: config.dashboardBind || '127.0.0.1', port: config.dashboardPort || 7317 },
   )
   const info = await dashboard.start()
@@ -73,7 +76,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   registerTools(ctx, store, engine, () => ({
     ...dashboard.current(),
-    endpoints: ['/api/state', '/api/jobs', '/api/jobs/<releaseId>', '/api/reports', '/api/reports/<projectId>/<releaseId>'],
+    endpoints: [
+      '/api/state', '/api/history', '/api/jobs', '/api/jobs/<releaseId>',
+      '/api/reports', '/api/reports/<projectId>/<releaseId>',
+      '/api/permissions/<projectId>/<releaseId>', 'POST /api/confirm',
+    ],
   }))
 
   if (typeof ctx.effect === 'function') {

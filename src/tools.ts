@@ -102,6 +102,11 @@ const PROJECT_PARAMS: Record<string, unknown> = {
   buildOn: { type: 'string', enum: ['server', 'local'], description: 'Where to run install/build: server (default) or a sandbox on this machine before upload' },
   sandboxExcludes: { type: 'array', items: { type: 'string' }, description: 'Extra glob names to skip when copying the local tree into the build sandbox' },
   reportUpload: bool('Also upload the deployment report to <remotePath>/reports/ (default true)'),
+  services: { type: 'array', items: { type: 'string' }, description: 'systemd/pm2 unit names this project owns (start/stop/restart, status, permission doc)' },
+  confirmAfterDeploy: bool('After a successful deploy, wait for the operator to confirm in the panel (default true)'),
+  generateScripts: bool('Write start.sh / stop.sh / restart.sh / status.sh into scriptDir on the server (default true)'),
+  scriptDir: str('Absolute script directory on the server; empty means <remotePath>/scripts'),
+  snapshotFiles: { type: 'array', items: { type: 'string' }, description: 'Absolute server file paths whose content is embedded in the deployment report' },
   description: str('Notes'),
   tags: { type: 'array', items: { type: 'string' }, description: 'Tags' },
   enabled: bool('Include in batch operations'),
@@ -271,14 +276,51 @@ export function registerTools(
 
   ctx.tools.register(makeTool(
     'harness_deploy_report',
-    'Read the Markdown deployment report of one release (server details, paths, commands, env keys, step timeline, failure detail).',
+    'Read the Markdown deployment report of one release (server details, paths, commands, config snapshots, env keys, post-deploy state, step timeline, failure detail).',
     { projectId: str('Project id', true), releaseId: str('Release id', true) },
     async args => engine.reportOf(String(args.projectId), String(args.releaseId)),
   ))
 
   ctx.tools.register(makeTool(
+    'harness_deploy_permissions',
+    'Read the permission / system-change document of one release: ports opened, service units, DB grants, sudo usage, installed packages, files and how to revoke them.',
+    { projectId: str('Project id', true), releaseId: str('Release id', true) },
+    async args => engine.permissionsOf(String(args.projectId), String(args.releaseId)),
+  ))
+
+  ctx.tools.register(makeTool(
+    'harness_confirm_deploy',
+    'Mark a finished deploy as confirmed by the operator, and record whether the local build sandbox should be kept for reuse or removed. Call this after the operator clicks “确认部署完成” in the panel (or explicitly asks you to confirm).',
+    {
+      projectId: str('Project id', true),
+      releaseId: str('Release id; empty means the newest release'),
+      sandbox: { type: 'string', enum: ['keep', 'remove', ''], description: 'keep = reuse next build, remove = free the disk, empty = decide later' },
+    },
+    async (args, signal) => engine.confirmRelease(
+      String(args.projectId),
+      String(args.releaseId ?? ''),
+      (args.sandbox === 'keep' || args.sandbox === 'remove' ? args.sandbox : '') as 'keep' | 'remove' | '',
+      signal,
+    ),
+  ))
+
+  ctx.tools.register(makeTool(
+    'harness_pending_confirmations',
+    'List releases that finished but still wait for the operator to confirm the deploy completed.',
+    {},
+    async () => ({ pending: await engine.pendingConfirmations() }),
+  ))
+
+  ctx.tools.register(makeTool(
+    'harness_deploy_history',
+    'Full deployment history across projects: server, path, port, services, release status, confirmation time, sandbox state, report/permission/script paths, plus the list of generated documents.',
+    { limit: int('How many releases to return', 60) },
+    async args => engine.history(Number(args.limit ?? 60)),
+  ))
+
+  ctx.tools.register(makeTool(
     'harness_dashboard',
-    'Report the local Web dashboard address (progress, releases and reports) and how to open it.',
+    'Report the local Web dashboard address (progress, history, reports and permissions) and how to open it.',
     {},
     async () => dashboardInfo(),
   ))

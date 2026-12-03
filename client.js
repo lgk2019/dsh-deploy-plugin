@@ -272,7 +272,26 @@ window.__ModuleLoader__.load({
       const [reportKey, setReportKey] = React.useState('')
       const state = useJson('/api/state')
 
-      const data = state.data || { counts: {}, jobs: [], projects: [], servers: [], reports: [] }
+      const data = state.data || { overview: {}, jobs: [], projects: [], servers: [], history: [], reports: [] }
+      const ov = data.overview || data.counts || {}
+      const pending = (data.history || []).filter(row => row.status === 'awaiting_confirm')
+      const [busy, setBusy] = React.useState('')
+      const [note, setNote] = React.useState('')
+      const confirmDeploy = (row, sandbox) => {
+        setBusy(row.releaseId)
+        setNote('')
+        fetch(apiBase() + '/api/confirm', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ projectId: row.projectId, releaseId: row.releaseId, sandbox: sandbox || '' }),
+        })
+          .then(response => (response.ok ? response.json() : Promise.reject(new Error('HTTP ' + response.status))))
+          .then(result => {
+            setNote((result.notes || []).join(' ') || t.confirmed)
+            setBusy('')
+          })
+          .catch(error => { setNote(String(error.message || error)); setBusy('') })
+      }
       const jobDetail = useJson(jobId ? '/api/jobs/' + encodeURIComponent(jobId) : '/api/state', [jobId])
       const reportDetail = useJson(
         reportKey ? '/api/reports/' + reportKey.split('/').map(encodeURIComponent).join('/') : '/api/state',
@@ -280,11 +299,12 @@ window.__ModuleLoader__.load({
       )
 
       const cards = [
-        [t.servers, data.counts.servers || 0],
-        [t.projects, data.counts.projects || 0],
+        [t.servers, ov.servers || 0],
+        [t.projects, ov.projects || 0],
         [t.running, (data.jobs || []).filter(job => job.status === 'running').length],
-        [t.history, data.counts.jobs || 0],
-        [t.reports, data.counts.reports || 0],
+        [t.awaiting || '\u5f85\u786e\u8ba4', ov.awaitingConfirm || 0],
+        [t.history, ov.releases || 0],
+        [t.reports, ov.reports || 0],
       ]
 
       const head = h('div', { className: 'dp-head' },
@@ -372,7 +392,10 @@ window.__ModuleLoader__.load({
                 onClick: () => setReportKey(key),
               },
                 h('div', { className: 'dp-mono' }, report.releaseId),
-                h('div', { className: 'dp-dim dp-mono' }, report.projectId + ' · ' + fmtTime(report.updatedAt)))
+                h('div', { className: 'dp-dim dp-mono' }, report.projectId + ' · ' + fmtTime(report.updatedAt)),
+              h('div', { className: 'dp-dim dp-mono' },
+                h('a', { href: apiBase() + '/api/reports/' + encodeURIComponent(report.projectId) + '/' + encodeURIComponent(report.releaseId) + '?format=md', target: '_blank', rel: 'noreferrer', style: { marginRight: '8px' } }, '\u62a5\u544a'),
+                h('a', { href: apiBase() + '/api/permissions/' + encodeURIComponent(report.projectId) + '/' + encodeURIComponent(report.releaseId) + '?format=md', target: '_blank', rel: 'noreferrer' }, '\u6743\u9650')))
             }))
           : h('div', { className: 'dp-empty' }, t.emptyReports)
 
@@ -386,7 +409,24 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dp-panel' }, h('h2', null, reportKey || t.reports), view))
       }
 
-      return h('div', { className: 'dp-root' }, head, cardRow, tabs, body,
+      const pendingCard = pending.length
+        ? h('div', { className: 'dp-panel', style: { borderColor: 'var(--dsw-alias-border-warning, #b7791f)' } },
+            h('h2', null, (t.awaiting || '\u5f85\u786e\u8ba4') + ' (' + pending.length + ')'),
+            h('div', { className: 'dp-dim' }, t.confirmHint || ''),
+            pending.map(row => h('div', { key: row.releaseId, className: 'dp-row', style: { display: 'flex', gap: '8px', alignItems: 'center', padding: '4px 0' } },
+              h('span', { className: 'dp-mono' }, (row.projectName || row.projectId) + ' · ' + row.releaseId),
+              h('span', { className: 'dp-spacer', style: { flex: 1 } }),
+              h('button', { className: 'dp-btn', disabled: busy === row.releaseId, onClick: () => confirmDeploy(row, '') }, t.confirm || '\u786e\u8ba4\u90e8\u7f72\u5b8c\u6210'),
+              row.sandboxPath
+                ? h('button', { className: 'dp-btn', disabled: busy === row.releaseId, onClick: () => confirmDeploy(row, 'remove') }, t.dropSandbox || '\u6e05\u9664\u6c99\u7bb1')
+                : null,
+              row.sandboxPath
+                ? h('button', { className: 'dp-btn', disabled: busy === row.releaseId, onClick: () => confirmDeploy(row, 'keep') }, t.keepSandbox || '\u4fdd\u7559\u6c99\u7bb1')
+                : null)),
+            note ? h('div', { className: 'dp-dim' }, note) : null)
+        : null
+
+      return h('div', { className: 'dp-root' }, head, cardRow, pendingCard, tabs, body,
         h('div', { className: 'dp-dim', style: { fontSize: '12px' } },
           t.hint + ' · ' + apiBase()))
     }

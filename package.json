@@ -1,10 +1,17 @@
 {
   "name": "dsh-deploy-plugin",
-  "version": "1.1.0",
+  "version": "1.2.3",
   "description": "DeepSeek Harness plugin: encrypted server config, one-click deployment (upload or git), local sandbox builds, live progress, deployment reports and a web dashboard.",
   "type": "module",
   "license": "MIT",
-  "keywords": ["deepseek-harness", "dsh-plugin", "deployment", "ssh", "rollback", "dashboard"],
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "deployment",
+    "ssh",
+    "rollback",
+    "dashboard"
+  ],
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "exports": {
@@ -15,7 +22,13 @@
     "./client": "./client.js",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "client.js", "cordis.patch.yml", "README.md", "docs"],
+  "files": [
+    "lib",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "docs"
+  ],
   "engines": {
     "node": ">=22.19.0",
     "dsh": ">=0.2.2-rc.5 <0.3.0 || >=0.2.3-alpha.3 <0.3.0"

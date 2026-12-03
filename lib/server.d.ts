@@ -1,9 +1,8 @@
 /**
- * Loopback HTTP dashboard: deployment progress, release history and reports.
- *
- * Binds 127.0.0.1 by default. It serves a self-contained page (no CDN, no build
- * step) plus a small JSON API that the DSH client panel reuses.
+ * Loopback HTTP panel: deployment history, live progress, reports, permission documents.
+ * Deliberately dependency-free (node:http only) so it works inside the DSH plugin runtime.
  */
+import type { DeployEngine } from './engine.ts';
 import type { ProgressLedger } from './progress.ts';
 import type { ReportStore } from './report.ts';
 import type { ConfigStore } from './store.ts';
@@ -11,6 +10,7 @@ export interface DashboardDeps {
     store: ConfigStore;
     progress: ProgressLedger;
     reports: ReportStore;
+    engine: DeployEngine;
     status: () => Record<string, unknown>;
 }
 export interface DashboardOptions {
@@ -24,6 +24,7 @@ export interface DashboardInfo {
     url: string;
     port: number;
     error: string;
+    bind: string;
 }
 export declare class Dashboard {
     private readonly deps;
@@ -33,7 +34,12 @@ export declare class Dashboard {
     constructor(deps: DashboardDeps, options: DashboardOptions);
     current(): DashboardInfo;
     start(): Promise<DashboardInfo>;
+    private listen;
     stop(): Promise<void>;
+    private cors;
+    private json;
+    private text;
     private state;
+    private readBody;
     private handle;
 }

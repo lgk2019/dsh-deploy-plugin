@@ -1,6 +1,6 @@
 # 工具接口定义（DeepSeek Harness 版）
 
-插件通过 `ctx.tools.register(defineTool(...))` 注册 22 个工具，工具名前缀 `harness_`。
+插件通过 `ctx.tools.register(defineTool(...))` 注册 26 个工具，工具名前缀 `harness_`。
 
 ## 通用约定
 
@@ -28,8 +28,12 @@
 | `harness_deploy` | `projectId`、`mode?`(upload\|git) | `success`、`releaseId`、`releasePath`、`mode`、`buildOn`、`status`、`reportPath`、`previousRelease`、`steps[]`、`rollback`、`duration` |
 | `harness_deploy_progress` | `releaseId?`、`limit?` | 有 `releaseId`：`events[]`、`summary`；否则 `jobs[]` |
 | `harness_deploy_report` | `projectId`、`releaseId` | `markdown`、`projectId`、`releaseId` |
+| `harness_deploy_permissions` | `projectId`、`releaseId` | `markdown`（权限与系统变更记录）、`path` |
+| `harness_confirm_deploy` | `projectId`、`releaseId?`、`sandbox?`(keep\|remove\|'') | `confirmed`、`status`、`confirmedAt`、`sandboxPath`、`sandboxDecision`、`notes[]`、`question` |
+| `harness_pending_confirmations` | — | `pending[]`（projectId/releaseId/createdAt/sandboxPath/reportPath） |
+| `harness_deploy_history` | `limit?` | `items[]`（每次部署的项目/服务器/路径/端口/服务/状态/确认时间/报告与脚本路径）、`projects[]`、`servers[]`、`awaitingConfirm` |
 | `harness_rollback` | `projectId`、`releaseId?` | `success`、`activeRelease`、`health`、`duration` |
-| `harness_list_releases` | `projectId` | `releases[]`（status: building/active/failed/rolled_back） |
+| `harness_list_releases` | `projectId` | `releases[]`（status: building/awaiting_confirm/active/failed/rolled_back） |
 | `harness_service_control` | `projectId`、`action`(start\|stop\|restart\|status\|health) | `success`、`exitCode`、`detail` |
 | `harness_read_logs` | `projectId`、`lines?`、`source?`(auto\|journal\|file\|pm2) | `logs`、`lines`、`source` |
 | `harness_resource_overview` | `serverId?`、`projectId?` | `metrics`: host/uptime/cpu/memory/disk/port |
@@ -68,8 +72,13 @@
   "releasePath": "/opt/dsh/web/releases/20261203120000-a1b2c3",
   "mode": "upload",
   "buildOn": "local",
-  "status": "success",
+  "status": "awaiting_confirm",
   "reportPath": "C:/Users/me/.dsh-deploy-plugin/reports/dsh-web/20261203120000-a1b2c3.md",
+  "permissionsPath": "C:/Users/me/.dsh-deploy-plugin/reports/dsh-web/20261203120000-a1b2c3-permissions.md",
+  "scriptsPath": "/opt/dsh/web/scripts",
+  "sandboxPath": "C:/Users/me/AppData/Local/Temp/dsh-deploy-sandbox/20261203120000-a1b2c3",
+  "awaitingConfirm": true,
+  "next": "部署已就绪，等待确认：调用 harness_confirm_deploy(...) 或在面板点击“确认部署完成”",
   "previousRelease": "20261202090000-x9y8z7",
   "duration": 42.1,
   "steps": [
@@ -80,7 +89,9 @@
     { "step": "build", "ok": true, "duration": 71.2, "output": "...", "error": "" },
     { "step": "upload", "ok": true, "duration": 3.4, "output": "artifact copied", "error": "" },
     { "step": "activate", "ok": true, "duration": 0.1, "output": "current -> release", "error": "" },
-    { "step": "health", "ok": true, "duration": 5.2, "output": "attempt 1/25: HTTP 200", "error": "" }
+    { "step": "health", "ok": true, "duration": 5.2, "output": "attempt 1/25: HTTP 200", "error": "" },
+    { "step": "facts", "ok": true, "duration": 1.1, "output": "hostname/disk/services 采集完成", "error": "" },
+    { "step": "scripts", "ok": true, "duration": 0.3, "output": "4 个脚本已写入 /opt/dsh/web/scripts", "error": "" }
   ]
 }
 ```
@@ -113,9 +124,14 @@ deploy(projectId, { mode }):
       run(postDeploy)
   stopOld(); ln -sfn releasePath current; start()
   healthCheck()
-  report = renderReport(...) → <dataDir>/reports/<projectId>/<releaseId>.md
-  if reportUpload: scp report → <remotePath>/reports/<releaseId>.md
-  if ok: prune(keepReleases), mark active
+  facts = parseFacts(run(factsCommand))          # 主机/磁盘/监听端口/服务状态/DB 授权
+  scripts = renderScripts(project) → <scriptDir>/start.sh|stop.sh|restart.sh|status.sh (0755)
+  report   = renderReport(...)      → <dataDir>/reports/<projectId>/<releaseId>.md
+  perms    = renderPermissions(...) → <dataDir>/reports/<projectId>/<releaseId>-permissions.md
+  if reportUpload: 上传 report 与 perms → <remotePath>/reports/
+  if ok: prune(keepReleases)
+        status = confirmAfterDeploy ? 'awaiting_confirm' : 'active'
+        # 确认后由 confirmRelease(...) 转 active，并记录沙箱保留/清除
   else: switch back to previous, restart, health check, mark rolled_back
   progress.done(...); audit(...)
 ```
@@ -128,11 +144,15 @@ deploy(projectId, { mode }):
 |---|---|
 | `GET /` | 自包含 HTML 面板（深色主题，2s 轮询） |
 | `GET /api/health` | `{ ok: true, uptime }` |
-| `GET /api/state` | `counts`、`servers[]`、`projects[]`（含 `envKeys`，无值）、`jobs[]`、`reports[]`、`generatedAt` |
+| `GET /api/state` | `overview`(servers/projects/releases/awaitingConfirm/reports/permissions)、`servers[]`、`projects[]`（含 `envKeys`，无值）、`history[]`、`jobs[]`、`reports[]`、`dataDir`、`generatedAt` |
+| `GET /api/history?limit=` | `items[]`（每次部署的完整信息）、`releases`、`awaitingConfirm` |
+| `GET /api/status` | store 快照 + 面板自身地址 |
 | `GET /api/jobs?limit=` | `{ jobs[] }` |
 | `GET /api/jobs/<releaseId>` | `{ releaseId, events[], summary }`；未知 release 返回 404 |
 | `GET /api/reports?projectId=` | `{ reports[] }` |
 | `GET /api/reports/<projectId>/<releaseId>` | `{ projectId, releaseId, markdown }`；`?format=md` 返回纯文本 |
+| `GET /api/permissions/<projectId>/<releaseId>` | 同上，但返回权限与系统变更记录；不存在时 404 |
+| `POST /api/confirm` | body `{ projectId, releaseId?, sandbox? }`（`sandbox`: `keep`/`remove`/`''`）→ 确认部署并处置沙箱 |
 
 `client.js` 在 DSH Web GUI 里注册的"部署"页面读同一套 API，可通过 `localStorage['dsh-deploy-dashboard']` 改基地址。
 
@@ -141,12 +161,13 @@ deploy(projectId, { mode }):
 | 模块 | 导出 | 职责 |
 |---|---|---|
 | `src/index.ts` | `name`、`inject`、`Config`、`apply` | Cordis 插件入口，启动面板 |
-| `src/tools.ts` | `registerTools(ctx, store, engine, dashboard?)` | 注册 22 个工具 |
-| `src/engine.ts` | `DeployEngine`：`status/testConnection/deployPlan/deploy/progressOf/progressRecent/reportOf/rollback/serviceControl/readLogs/resourceOverview/batch/runHealthCheck` | 部署与运维 |
+| `src/tools.ts` | `registerTools(ctx, store, engine, dashboard?)` | 注册 26 个工具 |
+| `src/engine.ts` | `DeployEngine`：`status/testConnection/deployPlan/deploy/confirmRelease/pendingConfirmations/history/permissionsOf/progressOf/progressRecent/reportOf/rollback/serviceControl/readLogs/resourceOverview/batch/runHealthCheck` | 部署与运维 |
 | `src/local.ts` | `runLocal`、`createSandbox`、`copyTree`、`removeSandbox`、`ARTIFACT_EXCLUDES` | 本机打包沙箱 |
 | `src/progress.ts` | `ProgressLedger`：`append/read/list/summarize/recent` | 进度账本（JSONL） |
-| `src/report.ts` | `renderReport`、`ReportStore`：`save/read/list` | 部署报告 |
-| `src/server.ts` | `Dashboard`：`start/stop/current` | 本地面板 HTTP 服务 |
+| `src/report.ts` | `renderReport`、`renderPermissions`、`factsCommand`、`parseFacts`、`redactText`、`ReportStore`：`save/read/list/savePermissions/readPermissions` | 部署报告、权限记录、部署后事实采集 |
+| `src/scripts.ts` | `renderScripts`、`scriptDir` | 启动/停止/重启/状态脚本 |
+| `src/server.ts` | `Dashboard`：`start/stop/current` | 本地面板 HTTP 服务（含确认接口） |
 | `src/store.ts` | `ConfigStore`：`saveServer/getServer/listServers/deleteServer`、`saveProject/...`、`saveRelease/listReleases`、`audit/readAudit` | 加密存储与审计 |
 | `src/ssh.ts` | `SSHSession`：`connect/exec/execChecked/exists/readFile/writeFile/uploadDir/close` | SSH/SFTP，带超时、中止与流式日志 |
 | `src/crypto.ts` | `SecretBox`、`mask`、`redact` | AES-256-GCM 与脱敏 |

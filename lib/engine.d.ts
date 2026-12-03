@@ -37,6 +37,15 @@ export declare class DeployEngine {
     private fetchGit;
     private prune;
     deploy(projectId: string, options?: DeployOptions): Promise<Record<string, unknown>>;
+    /**
+     * 新版本上线后，把还没人确认的旧版本标记为“已被取代”，
+     * 否则面板会一直堆着永远等不到点击的历史任务。
+     */
+    private supersedePending;
+    /** Operator confirms the deploy finished; optionally keeps or drops the local build sandbox. */
+    confirmRelease(projectId: string, releaseId: string, sandbox?: 'keep' | 'remove' | '', signal?: AbortSignal): Promise<Record<string, unknown>>;
+    /** Releases waiting for the operator to click “confirm”. */
+    pendingConfirmations(): Promise<Record<string, unknown>[]>;
     rollback(projectId: string, targetId: string, signal?: AbortSignal): Promise<Record<string, unknown>>;
     serviceControl(projectId: string, action: 'start' | 'stop' | 'restart' | 'status' | 'health', signal?: AbortSignal): Promise<Record<string, unknown>>;
     readLogs(projectId: string, lines: number, source: string, signal?: AbortSignal): Promise<Record<string, unknown>>;
@@ -45,5 +54,8 @@ export declare class DeployEngine {
     progressOf(releaseId: string): Promise<Record<string, unknown>>;
     progressRecent(limit: number): Promise<Record<string, unknown>>;
     reportOf(projectId: string, releaseId: string): Promise<Record<string, unknown>>;
+    permissionsOf(projectId: string, releaseId: string): Promise<Record<string, unknown>>;
+    /** Everything the panel needs to describe past deploys. */
+    history(limit?: number): Promise<Record<string, unknown>>;
     batch(operation: 'deploy' | 'start' | 'stop' | 'restart' | 'status' | 'health' | 'logs', projectIds: string[], parallel: number, continueOnError: boolean, signal?: AbortSignal): Promise<Record<string, unknown>>;
 }
