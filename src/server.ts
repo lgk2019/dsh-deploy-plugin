@@ -90,6 +90,10 @@ const PAGE = `<!doctype html>
   .b-failed{color:var(--err);background:rgba(240,98,93,.12);border-color:rgba(240,98,93,.3)}
   .b-rolled_back{color:var(--warn);background:rgba(245,185,59,.1);border-color:rgba(245,185,59,.25)}
   .b-ok{color:var(--ok);background:rgba(62,207,142,.1);border-color:rgba(62,207,142,.25)}
+  /* 文档表格：名称列单行省略（完整标题放在 title 提示里），操作列不换行 */
+  td.doc-name{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  td.doc-acts{white-space:nowrap;text-align:right}
+  td.doc-acts a{margin-left:8px}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
   @media(max-width:1000px){.grid2{grid-template-columns:1fr}}
@@ -275,8 +279,11 @@ function docsHtml(kind){
   });
   if(!reports.length) return '<div class="card"><div class="empty">还没有'+(kind==='perms'?'权限文档':'部署报告')+'。</div></div>';
   var list = '<div class="card"><h2>文档（'+reports.length+'）</h2><div class="body" style="padding:0"><table><thead><tr><th>文档名称</th><th>时间</th><th>项目</th><th>版本</th><th>大小</th><th></th></tr></thead><tbody>'+
-    reports.map(function(r){ return '<tr><td>'+esc(r.title||r.releaseId)+(r.kind==='permissions'||/permissions\\.md$/.test(r.path)?' <span class="muted">权限</span>':'')+'</td><td class="mono">'+fmt(r.updatedAt)+'</td><td>'+esc(r.projectId)+'</td><td class="mono">'+esc(r.releaseId)+'</td><td class="muted">'+Math.round(r.size/1024)+' KB</td>'+
-      '<td><button class="sm" onclick="openDoc(\\''+kind+'\\',\\''+esc(r.projectId)+'\\',\\''+esc(r.releaseId)+'\\')">查看</button> <a href="/api/'+(kind==='perms'?'permissions':'reports')+'/'+encodeURIComponent(r.projectId)+'/'+encodeURIComponent(r.releaseId)+'?format=md" target="_blank" rel="noreferrer">原文</a></td></tr>'; }).join('')+
+    reports.map(function(r){
+      var title = r.title || r.releaseId;
+      var isPerm = r.kind==='permissions' || /permissions\.md$/.test(r.path);
+      return '<tr><td class="doc-name" title="'+esc(title)+'">'+esc(title)+(isPerm?' <span class="muted">权限</span>':'')+'</td><td class="mono">'+fmt(r.updatedAt)+'</td><td>'+esc(r.projectId)+'</td><td class="mono">'+esc(r.releaseId)+'</td><td class="muted">'+Math.round(r.size/1024)+' KB</td>'+
+      '<td class="doc-acts"><button class="sm" onclick="openDoc(\''+kind+'\',\''+esc(r.projectId)+'\',\''+esc(r.releaseId)+'\')">查看</button><a href="/api/'+(kind==='perms'?'permissions':'reports')+'/'+encodeURIComponent(r.projectId)+'/'+encodeURIComponent(r.releaseId)+'?format=md" target="_blank" rel="noreferrer">原文</a></td></tr>'; }).join('')+
     '</tbody></table></div></div>';
   var detail = '<div class="card"><h2>内容</h2><div class="body">'+(S.doc? '<div class="md">'+mdToHtml(S.doc)+'</div>' : '<div class="empty">点击“查看”渲染 Markdown</div>')+'</div></div>';
   return '<div class="grid2">'+list+detail+'</div>';
