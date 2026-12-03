@@ -1,6 +1,6 @@
 {
   "name": "dsh-deploy-plugin",
-  "version": "1.6.1",
+  "version": "1.7.1",
   "description": "DeepSeek Harness plugin: encrypted server config, one-click deployment (upload or git), local sandbox builds, live progress, deployment reports and a web dashboard.",
   "type": "module",
   "license": "MIT",

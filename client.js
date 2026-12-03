@@ -560,10 +560,11 @@ window.__ModuleLoader__.load({
       const reports = (data.reports || []).filter(r => r.kind !== 'permissions')
       const perms = (data.reports || []).filter(r => r.kind === 'permissions')
       const pending = history.filter(row => row.status === 'awaiting_confirm')
-      // 列表里只显示项目名称：优先用项目配置里的 name；没有配置时把 id 末尾的 -<主机号> 去掉
+      // 列表里只显示项目名称：优先用项目配置里的 name；项目名里若带了 “@ 主机” 或末尾的 -<主机号>，先剥掉
+      const shortName = value => String(value || '').replace(/\s*@\s*.*$/, '').replace(/-\d{1,3}$/, '').trim()
       const names = {}
-      for (const p of (data.projects || [])) names[p.id] = p.name || String(p.id).replace(/-\d{1,3}$/, '')
-      const nameOf = id => names[id] || String(id || '').replace(/-\d{1,3}$/, '')
+      for (const p of (data.projects || [])) names[p.id] = shortName(p.name) || shortName(p.id) || p.id
+      const nameOf = id => names[id] || shortName(id) || id
 
       const flash = message => {
         setNote(message)
