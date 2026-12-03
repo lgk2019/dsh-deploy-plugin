@@ -391,7 +391,7 @@ window.__ModuleLoader__.load({
     const SPLIT_CELL = { flex: '1 1 0%', minWidth: 0, width: 0 }
 
     function DocPane(props) {
-      const table = h(DocTable, { t: props.t, title: props.title, rows: props.rows, onView: props.onView })
+      const table = h(DocTable, { t: props.t, title: props.title, rows: props.rows, onView: props.onView, nameOf: props.nameOf })
       if (!props.doc) return h('div', { style: { display: 'block', width: '100%' } }, table)
       const detail = h(Card, {
         title: props.t.content,
@@ -404,6 +404,7 @@ window.__ModuleLoader__.load({
 
     function DocTable(props) {
       const rows = props.rows
+      const nameOf = props.nameOf || (id => id)
       if (!rows.length) return h(Card, { title: props.title }, h('div', { className: 'empty' }, props.t.noDocs))
       return h(Card, { title: props.title + '（' + rows.length + '）', flush: true },
         h('table', null,
@@ -413,8 +414,8 @@ window.__ModuleLoader__.load({
           h('tbody', null, rows.map((row, index) => h('tr', { key: index },
             h('td', { className: 'doc-name', title: row.title || row.releaseId },
               (row.title || row.releaseId) + (row.kind === 'permissions' ? ' 权限' : '')),
-            h('td', { className: 'mono' }, String(row.updatedAt || '').slice(0, 19).replace('T', ' ')),
-            h('td', { className: 'doc-proj' }, row.projectId),
+            h('td', { className: 'mono' }, fmtTime(row.updatedAt)),
+            h('td', { className: 'doc-proj' }, nameOf(row.projectId)),
             h('td', { className: 'doc-ver mono' }, row.releaseId),
             h('td', { className: 'doc-size muted' }, Math.max(1, Math.round((row.size || 0) / 1024)) + ' KB'),
             h('td', { className: 'doc-acts' },
@@ -559,10 +560,10 @@ window.__ModuleLoader__.load({
       const reports = (data.reports || []).filter(r => r.kind !== 'permissions')
       const perms = (data.reports || []).filter(r => r.kind === 'permissions')
       const pending = history.filter(row => row.status === 'awaiting_confirm')
-      // 部署历史里只显示项目名称（FastAPIWebAdmin），而不是 projectId
+      // 列表里只显示项目名称：优先用项目配置里的 name；没有配置时把 id 末尾的 -<主机号> 去掉
       const names = {}
-      for (const p of (data.projects || [])) names[p.id] = p.name || p.id
-      const nameOf = id => names[id] || id
+      for (const p of (data.projects || [])) names[p.id] = p.name || String(p.id).replace(/-\d{1,3}$/, '')
+      const nameOf = id => names[id] || String(id || '').replace(/-\d{1,3}$/, '')
 
       const flash = message => {
         setNote(message)
@@ -618,13 +619,13 @@ window.__ModuleLoader__.load({
       })
       else if (tab === 'reports') {
         body = h(DocPane, {
-          t, title: t.docs, rows: reports, onView: viewDoc,
+          t, title: t.docs, rows: reports, onView: viewDoc, nameOf,
           doc: docKind === 'reports' ? doc : null,
           onClose: () => { setDoc(null); setDocKind(null) }
         })
       } else if (tab === 'perms') {
         body = h(DocPane, {
-          t, title: t.docs, rows: perms, onView: viewDoc,
+          t, title: t.docs, rows: perms, onView: viewDoc, nameOf,
           doc: docKind === 'perms' ? doc : null,
           onClose: () => { setDoc(null); setDocKind(null) }
         })
