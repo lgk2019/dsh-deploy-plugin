@@ -210,8 +210,11 @@ window.__ModuleLoader__.load({
 .dp tr:last-child td{border-bottom:0}
 .dp td.mono,.dp .mono{font-family:Consolas,ui-monospace,monospace;font-size:11.5px;color:var(--dim)}
 .dp td.doc-name{width:260px;white-space:normal;word-break:break-word;line-height:1.35}
-.dp td.doc-proj,.dp td.doc-ver{width:104px;white-space:normal;word-break:break-all;font-size:11.5px;line-height:1.3}
-.dp td.doc-size{white-space:nowrap}
+/* 项目 / 版本内容长，给足最小宽度避免被挤成一列字；时间 / 大小限制最大宽度，不让它们撑表格 */
+.dp td.doc-proj{width:180px;min-width:180px;white-space:normal;word-break:break-word;font-size:11.5px;line-height:1.3}
+.dp td.doc-ver{width:160px;min-width:160px;white-space:normal;word-break:break-all;font-size:11.5px;line-height:1.3}
+.dp td.doc-time{width:150px;max-width:150px;white-space:normal;font-size:11.5px;line-height:1.3}
+.dp td.doc-size{width:68px;max-width:68px;white-space:nowrap;text-align:right}
 .dp td.doc-acts{white-space:nowrap;text-align:right}
 .dp td.doc-acts a{margin-left:8px;color:var(--acc);text-decoration:none}
 .dp .badge{display:inline-block;border-radius:10px;padding:0 8px;font-size:11px;border:1px solid var(--line)}
@@ -225,6 +228,12 @@ window.__ModuleLoader__.load({
 .dp .split-cell>.card{margin-bottom:0}
 .dp .split table{font-size:11.5px}
 .dp .split td.doc-name{width:auto;max-width:150px}
+/* 分栏时可用宽度只剩一半，列的最小宽度要放开，否则表格会被撑出卡片 */
+.dp .split td.doc-proj{width:auto;min-width:0;max-width:120px}
+.dp .split td.doc-ver{width:auto;min-width:0;max-width:110px}
+.dp .split td.doc-time{width:auto;max-width:118px;white-space:nowrap}
+.dp .split td.doc-size{width:52px;max-width:52px}
+.dp .split td.doc-acts{white-space:normal}
 .dp .health{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;font-family:Consolas,ui-monospace,monospace;font-size:11.5px;word-break:break-all}
 .dp .health.ok{color:#28c76f;text-decoration-color:#28c76f}
 .dp .health.wait{color:#f0a30a;text-decoration-color:#f0a30a}
@@ -414,7 +423,7 @@ window.__ModuleLoader__.load({
           h('tbody', null, rows.map((row, index) => h('tr', { key: index },
             h('td', { className: 'doc-name', title: row.title || row.releaseId },
               (row.title || row.releaseId) + (row.kind === 'permissions' ? ' 权限' : '')),
-            h('td', { className: 'mono' }, fmtTime(row.updatedAt)),
+            h('td', { className: 'doc-time mono' }, fmtTime(row.updatedAt)),
             h('td', { className: 'doc-proj' }, nameOf(row.projectId)),
             h('td', { className: 'doc-ver mono' }, row.releaseId),
             h('td', { className: 'doc-size muted' }, Math.max(1, Math.round((row.size || 0) / 1024)) + ' KB'),

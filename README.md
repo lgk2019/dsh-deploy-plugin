@@ -6,7 +6,7 @@
 [![Node](https://img.shields.io/badge/Node.js-%E2%89%A522.19-3ecf8e)](#安装)
 [![License](https://img.shields.io/badge/license-MIT-blue)](#license)
 [![Tools](https://img.shields.io/badge/tools-26-1f8f4e)](#工具清单)
-[![Version](https://img.shields.io/badge/version-1.7.1-ff8a3d)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.7.2-ff8a3d)](CHANGELOG.md)
 
 ---
 
@@ -59,7 +59,7 @@ plugin_manager install_bundle(target:github:lgk2019/dsh-deploy-plugin)
 ### 方式二：本地 tgz（离线、可控版本）
 
 ```text
-plugin_manager install_bundle(file:/绝对路径/dsh-deploy-plugin-1.7.1.tgz)
+plugin_manager install_bundle(file:/绝对路径/dsh-deploy-plugin-1.7.2.tgz)
 ```
 
 ### 方式三：源码安装（开发用）
