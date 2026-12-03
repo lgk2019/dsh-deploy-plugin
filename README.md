@@ -1,50 +1,69 @@
-# dsh-deploy-plugin（DeepSeek Harness 版）
+# dsh-deploy-plugin
 
-一个面向 **DeepSeek Harness** 的插件：在 Harness 会话里配置目标服务器，然后用自然语言完成多项目的一键部署、回滚和日常运维。
+一个面向 **DeepSeek Harness** 的插件：在 Harness 会话里配置目标服务器，然后用自然语言完成多项目的一键部署、失败回滚和日常运维。
 
-> 这是 Cordis/TypeScript 插件，运行在 DeepSeek Harness 进程内；与 WorkBuddy 的同名 MCP 插件是两套独立实现，互不影响。
+> 这是运行在 Harness 进程内的 Cordis / TypeScript 插件。它与 WorkBuddy 的同名 MCP 插件是两套独立实现，互不依赖、互不影响。
+
+## 版本状态
+
+| 项目 | 值 |
+| --- | --- |
+| Git 版本标签 | **`v1.0.0`**（第一个经实测可安装、可运行的版本） |
+| 包版本（`package.json` / 市场索引） | `1.0.1` |
+| 适用 DSH | `0.2.2-rc.5` 与 `0.2.3-alpha.x` 系列（`>=0.2.2-rc.5 <0.3.0 \|\| >=0.2.3-alpha.3 <0.3.0`） |
+| 许可证 | MIT |
+
+早期的 `1.0.0` 因 `engines.dsh` 门槛设置过高（`>=0.2.3-alpha.3`），在 DSH `0.2.2-rc.5` 上会被拒绝安装。`1.0.1` 放开了兼容区间并对齐 rc.5 的共享依赖版本，经实测可正常安装使用；`v1.0.0` 标签即标记这一第一个可用版本，便于锁定安装。
 
 ## 功能
 
-- 服务器配置与连接测试（SSH 账号密码、Node/Git 运行时、磁盘）
-- 多项目配置；代码来源支持 Git 克隆/拉取与本地目录 SFTP 上传
-- 一键部署：预检 → 拉取代码 → 安装依赖 → 构建 → 切换 `current` 软链 → 启动 → 健康检查 → 清理旧版本；失败自动回滚
-- 运维：启动/停止/重启/状态、日志、资源概览、批量操作
-- 安全：密码与环境变量 aes-256-gcm 加密落盘、输出脱敏、危险命令拦截、审计日志、超时与中止信号
+- **服务器管理**：配置 SSH 目标机，测试连接、主机指纹、Node / Git 运行时与磁盘空间
+- **多项目管理**：代码来源支持 Git 克隆/拉取与本地目录 SFTP 上传；可配置运行目录、安装/构建/启停命令、服务端口、环境变量、健康检查
+- **一键部署**：预检 → 拉取代码 → 安装依赖 → 构建 → 切换 `current` 软链 → 启动 → 健康检查 → 清理旧版本；任何一步失败自动回滚到上一版本
+- **日常运维**：启动/停止/重启、状态、日志、健康检查、资源概览、批量操作
+- **安全**：密码与环境变量 AES-256-GCM 加密落盘、输出脱敏、危险命令拦截、审计日志、超时与调用方中止信号
 
 ## 环境要求
 
-- DeepSeek Harness `>=0.2.2-rc.5 <0.3.0`（同时兼容 `0.2.2-rc.5` 与 `0.2.3-alpha.x` 系列；v1.0.1 起已对齐 rc.5 依赖：cordis `~4.1.0`、dsh-tools `0.2.2-rc.5`）
+- DeepSeek Harness `0.2.2-rc.5` 或 `0.2.3-alpha.x`（0.3.0 及以上不在支持范围）
 - Node.js `^22.19.0` 或 `>=24`
-- 本机 `npm install`（首次）与目标服务器开启 SSH 密码登录
+- 目标服务器开启 SSH 密码登录；systemd / pm2 模式还需相应权限
 
-## 安装与加载
+## 安装
 
 ### 方式 A：从 GitHub 安装（推荐）
 
-仓库已包含编译产物 `lib/`，git 安装**无需构建授权**：
+仓库包含编译产物 `lib/`，git 安装**无需构建授权**：
 
 ```sh
 dsh plugin --profile <name> add github:lgk2019/dsh-deploy-plugin
 ```
 
-或锁定提交，避免后续推送改变实际运行内容：
+如需锁定到第一个可用版本标签，避免后续推送改变运行内容：
+
+```sh
+dsh plugin --profile <name> add github:lgk2019/dsh-deploy-plugin#v1.0.0
+```
+
+也可锁定到市场索引里固定的具体提交，提交 SHA 见 [`site/index.json`](site/index.json) 的 `plugins[0].versions[0].source.commit`：
 
 ```sh
 dsh plugin --profile <name> add github:lgk2019/dsh-deploy-plugin#<commit-sha>
 ```
 
-用 `dsh --profile <name> --dump-config` 确认出现 `# == dsh-deploy-plugin` 层，随后启动 Harness。
+安装后用 `dsh --profile <name> --dump-config` 确认出现 `# == dsh-deploy-plugin` 层，再启动 Harness。
 
-也可通过插件市场索引安装：在 Harness 插件页打开**实验性插件 → 自定义插件索引**，进入**发现** → **添加索引源**，填入：
+### 方式 B：从插件市场发现页安装
+
+在 Harness 插件页打开**实验性插件 → 自定义插件索引**，进入**发现** → **添加索引源**，填入：
 
 ```
 https://raw.githubusercontent.com/lgk2019/dsh-deploy-plugin/main/site/index.json
 ```
 
-找到 **Harness Deploy Kit** 后确认安装（索引里的版本已锁定到具体 commit）。
+找到 **Harness Deploy Kit** 后确认安装。索引里的版本来源已锁定到具体 commit，并用官方 `@deepseek-ai/dsh-plugin-market-index` 校验器验证通过。
 
-### 方式 B：本地源码 / `--patch` 加载（开发调试）
+### 方式 C：本地源码 / `--patch` 加载（开发调试）
 
 1. 安装依赖：
 
@@ -53,14 +72,14 @@ https://raw.githubusercontent.com/lgk2019/dsh-deploy-plugin/main/site/index.json
    npm install
    ```
 
-2. `cordis.yml` 已使用**相对路径**，无需按机器修改：
+2. `cordis.yml` 已使用相对路径，无需按机器修改：
 
    ```yaml
    - insert:
        - id: dsh-deploy-plugin
-         name: './src/index.ts'          # 相对 cordis.yml 所在目录解析
+         name: './src/index.ts'            # 相对 cordis.yml 所在目录解析
          config:
-           dataDir: '~/.dsh-deploy-plugin'  # ~ 展开为 HOME / USERPROFILE
+           dataDir: '~/.dsh-deploy-plugin' # ~ 展开为 HOME / USERPROFILE
            sshTimeout: 15
            maxParallel: 4
    ```
@@ -73,29 +92,32 @@ https://raw.githubusercontent.com/lgk2019/dsh-deploy-plugin/main/site/index.json
 
    打开 `http://127.0.0.1:3080`，在会话里说“列出部署工具”即可验证。
 
-> 插件 `insert` 中的 `./` 相对路径由 Harness 相对补丁文件解析并转为 file URL（官方测试已覆盖）；`--patch` 参数本身是相对当前工作目录的普通文件路径。若把插件移动到别处，无需改 `cordis.yml`。
+> `insert` 中的 `./` 相对路径由 Harness 相对补丁文件解析并转为 file URL；`--patch` 参数本身是相对当前工作目录的普通文件路径。插件目录搬家后无需改 `cordis.yml`。
 
-### 发布与更新（维护者）
+## 配置
 
-本仓库已是可分发 bundle：`package.json` 声明 `dsh.bundle.patch` 指向 `cordis.patch.yml`，`engines.dsh` 为 `>=0.2.2-rc.5 <0.3.0 || >=0.2.3-alpha.3 <0.3.0`（覆盖 rc.5 与 alpha 两条版本线），dsh 共享包放在 `peerDependencies`，编译产物 `lib/` 随仓库提交（git 安装不跑 build）。
+插件级配置：
 
-更新源码后需重新编译并提交产物：
+| 字段 | 说明 | 默认值 |
+| --- | --- | --- |
+| `dataDir` | 加密配置库与审计日志目录 | `~/.dsh-deploy-plugin` |
+| `sshTimeout` | SSH 连接超时秒数（1–300） | `15` |
+| `maxParallel` | 批量操作并发上限（1–10） | `4` |
 
-```sh
-npm install
-npm run build      # 重新生成 lib/
-git add -A && git commit -m "update plugin" && git push
-```
+服务器与项目字段见 [`docs/config-fields.md`](docs/config-fields.md)；工具参数与返回结构见 [`docs/api-reference.md`](docs/api-reference.md)；插件遵循的 Cordis 开发规范见 [`docs/harness-plugin-spec.md`](docs/harness-plugin-spec.md)。
 
-市场索引：`site/index.json` 已用官方 `@deepseek-ai/dsh-plugin-market-index` 校验器验证通过，版本 `source` 指向 GitHub 提交（40 位 SHA）。每次发版更新 `version`、`publishTimestamp`（Unix 秒）与 `commit`，再把 `site/` 放到静态主机（GitHub Pages / 对象存储），`icons/` 与 `index.json` 保持同级。
+## 工具清单
 
-## 配置字段
+注册在 `ctx.tools` 上的 18 个 `harness_*` 工具：
 
-`dataDir`：加密配置库与审计日志目录，默认 `~/.dsh-deploy-plugin`。
-`sshTimeout`：SSH 连接超时秒数（1–300），默认 15。
-`maxParallel`：批量操作并发上限（1–10），默认 4。
-
-服务器与项目字段见 [`docs/config-fields.md`](docs/config-fields.md)；工具参数与返回结构见 [`docs/api-reference.md`](docs/api-reference.md)；这套插件所遵循的 Cordis 开发规范见 [`docs/harness-plugin-spec.md`](docs/harness-plugin-spec.md)。
+| 类别 | 工具 |
+| --- | --- |
+| 状态 | `harness_deploy_status` |
+| 服务器 | `harness_configure_server`、`harness_list_servers`、`harness_remove_server`、`harness_test_connection` |
+| 项目 | `harness_save_project`、`harness_list_projects`、`harness_get_project`、`harness_remove_project`、`harness_validate_config` |
+| 部署与回滚 | `harness_deploy`、`harness_rollback`、`harness_list_releases` |
+| 运维 | `harness_service_control`、`harness_read_logs`、`harness_resource_overview`、`harness_batch_operation` |
+| 审计 | `harness_audit_log` |
 
 ## 典型用法
 
@@ -106,50 +128,70 @@ git add -A && git commit -m "update plugin" && git push
 3. `先校验配置，然后一键部署 dsh-web`
 4. 之后可说 `查看 dsh-web 状态和日志`、`重启所有项目`、`回滚到上一个版本`
 
-部署、回滚、停止、批量操作属于高风险动作，插件会先向用户确认再执行。
+部署、回滚、停止与批量操作属于高风险动作，会先向用户确认再执行。
 
 ## 数据与安全
 
 - `store.json` 中 `server.password` 与 `project.env` 的值均为 `enc:v1:` 密文；主密钥 `.master.key` 权限 0600，位于 `dataDir`。
 - `audit.jsonl` 记录时间、操作、目标、结果、耗时与错误，敏感字段自动脱敏。
-- 部署使用版本化 release 目录 + `current` 软链，回滚是切回旧软链并重启，速度快且可预测。
+- 部署使用版本化 release 目录 + `current` 软链；回滚是切回旧软链并重启，速度快且可预测。
 - 远程命令统一带超时；检测到调用方中止信号时停止等待。
 
 ## 项目结构
 
 ```
 dsh-deploy-plugin/
-├── cordis.yml                 # 本地加载补丁
-├── package.json / tsconfig.json
-├── src/
-│   ├── index.ts               # 插件入口：Config / inject / apply
+├── cordis.yml                 # 本地开发加载补丁（相对路径）
+├── cordis.patch.yml           # bundle 层，按包名引用插件
+├── package.json               # engines.dsh、peerDependencies、dsh.bundle
+├── tsconfig.json / tsconfig.build.json
+├── src/                       # TypeScript 源码
+│   ├── index.ts               # 插件入口：name / inject / Config / apply
 │   ├── tools.ts               # 18 个工具的 defineTool 定义
 │   ├── engine.ts              # 部署、回滚、运维、批量
 │   ├── store.ts               # 加密存储与审计
 │   ├── ssh.ts                 # ssh2 封装（超时/中止/SFTP）
-│   ├── crypto.ts / validator.ts / errors.ts / types.ts
-├── cordis.patch.yml          # bundle 层，按包名引用插件
-├── lib/                      # 编译产物（npm pack 只包含这里）
-├── site/                     # 插件市场索引与图标
+│   └── crypto.ts / validator.ts / errors.ts / types.ts
+├── lib/                       # 编译产物（git 安装必需，随仓库提交）
+├── site/                      # 插件市场索引与图标
 │   ├── index.json
 │   └── icons/dsh-deploy-plugin.svg
-└── docs/
-    ├── config-fields.md
-    ├── api-reference.md
-    └── harness-plugin-spec.md   # Cordis 插件开发规范
+├── docs/
+│   ├── config-fields.md
+│   ├── api-reference.md
+│   └── harness-plugin-spec.md
+├── LICENSE                    # MIT
+└── README.md
 ```
 
 ## 验证记录
 
-- `npx tsc --noEmit` 通过
-- Node 22 原生类型剥离语法检查通过（9 个源文件）
-- 18 个工具注册与配置类调用冒烟测试通过
-- 加密落盘验证：store.json 中无明文密码/环境变量，加解密往返一致
+- 使用 DSH `0.2.2-rc.5` 配套的共享依赖重装后，`npm run typecheck` 与 `npm run build` 均通过
+- 18 个工具在真实 `defineTool` 下注册成功，`projectToolSchema` 输出 schema 合法
+- 配置类工具调用、加密往返、无明文泄漏验证通过
 - 部署流水线模拟：成功路径 10 步全绿；构建失败时自动回滚并恢复上一版本
+- 市场索引通过官方校验器验证，raw URL 可访问
+- 经实际安装测试：`v1.0.0` 标签对应的版本可在 DSH 上正常安装
 
 ## 已知限制
 
 - 仅支持 SSH 密码认证，不支持私钥或跳板机。
 - `sudo -n` 需要目标机预先配置免密 sudo。
 - `upload` 模式排除 `.git`、`node_modules`、`dist` 等目录，不做差量同步。
-- 本插件针对上述 alpha 依赖版本；Harness 预览版升级可能带来破坏性变更，升级后请重新运行类型检查。
+- DSH 预览版迭代快，升级 Harness 后请重新运行 `npm run typecheck` 确认 API 兼容。
+
+## 维护者更新流程
+
+本仓库已是可分发 bundle：`package.json` 声明 `dsh.bundle.patch` 指向 `cordis.patch.yml`，`engines.dsh` 覆盖 rc.5 与 alpha 两条版本线，dsh 共享包放在 `peerDependencies`。修改源码后必须重新编译并提交 `lib/`，否则 git 安装运行的仍是旧代码：
+
+```sh
+npm install
+npm run build
+git add -A && git commit -m "update plugin" && git push
+```
+
+发版时还需递增 `package.json` 的 `version`，更新 `site/index.json` 的 `version`、`publishTimestamp`（Unix 秒）与 `source.commit`（指向包含该版本代码的提交），并重新用官方校验器验证索引。
+
+## 许可证
+
+[MIT](LICENSE) © 2026 lgk2019
