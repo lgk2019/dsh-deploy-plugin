@@ -239,10 +239,9 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * \u4f18\u5148\u5728 DSH \u53f3\u4fa7\u8fb9\u680f\u7684\u5185\u7f6e\u6d4f\u89c8\u5668 tab \u91cc\u6253\u5f00\u9875\u9762\uff1b
-     * \u6ca1\u6709\u8be5\u670d\u52a1\u65f6\u624d\u9000\u56de\u65b0\u7a97\u53e3\u3002
-     * \u670d\u52a1\u540d\u662f `sidebarRight`\uff08@deepseek-ai/dsh-client-ui-sidebar-right\uff09\uff0c
-     * tab \u79cd\u7c7b `browser` \u7531 @deepseek-ai/dsh-client-ui-sidebar-browser \u63d0\u4f9b\u3002
+     * 优先在 DSH 右侧边栏的内置浏览器 tab 里打开页面；没有该服务时才退回新窗口。
+     * 服务名是 `sidebarRight`（@deepseek-ai/dsh-client-ui-sidebar-right），
+     * tab 种类 `browser` 由 @deepseek-ai/dsh-client-ui-sidebar-browser 提供。
      */
     function sidebarRight() {
       const ctx = hostCtx
