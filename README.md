@@ -36,7 +36,13 @@ dsh plugin --profile <name> add github:lgk2019/dsh-deploy-plugin#<commit-sha>
 
 用 `dsh --profile <name> --dump-config` 确认出现 `# == dsh-deploy-plugin` 层，随后启动 Harness。
 
-也可通过插件市场索引安装：在 Harness 插件页打开**实验性插件 → 自定义插件索引**，进入**发现** → **添加索引源**，填入 `site/index.json` 的 `https://` URL（GitHub 仓库内路径见 `site/`），找到 **Harness Deploy Kit** 后确认安装。
+也可通过插件市场索引安装：在 Harness 插件页打开**实验性插件 → 自定义插件索引**，进入**发现** → **添加索引源**，填入：
+
+```
+https://raw.githubusercontent.com/lgk2019/dsh-deploy-plugin/main/site/index.json
+```
+
+找到 **Harness Deploy Kit** 后确认安装（索引里的版本已锁定到具体 commit）。
 
 ### 方式 B：本地源码 / `--patch` 加载（开发调试）
 
