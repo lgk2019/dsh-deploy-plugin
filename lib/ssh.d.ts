@@ -5,6 +5,8 @@ export interface ExecOptions {
     cwd?: string;
     env?: Record<string, string>;
     signal?: AbortSignal;
+    /** Live output tap, used to stream long builds into the progress ledger. */
+    onData?: (chunk: string, stream: 'stdout' | 'stderr') => void;
 }
 export declare class SSHSession {
     private client;

@@ -1,10 +1,86 @@
 /** SSH/SFTP transport built on ssh2, with timeouts and abort support. */
 
-import { Client, type ConnectConfig } from 'ssh2'
+import ssh2Default from 'ssh2'
+import * as ssh2ns from 'ssh2'
+import type { ConnectConfig } from 'ssh2'
+import { createRequire } from 'node:module'
+import { homedir } from 'node:os'
 import { basename, dirname, join, posix } from 'node:path'
 import { readdir, stat } from 'node:fs/promises'
 import { DeployError, Codes } from './errors.ts'
 import type { CommandResult, ServerConfig } from './types.ts'
+
+/** Loose instance type: the ssh2 declarations are not resolvable in a standalone checkout. */
+type Client = any
+
+type ClientCtor = new (config?: unknown) => Client
+
+/**
+ * The Harness plugin loader wraps CommonJS dependencies, so `import { Client }
+ * from 'ssh2'` can yield a namespace object instead of the constructor. Walk a
+ * few known shapes before giving up.
+ */
+function pickClientCtor(value: unknown, depth = 0): ClientCtor | null {
+  if (typeof value === 'function') return value as ClientCtor
+  if (!value || typeof value !== 'object' || depth > 6) return null
+  const record = value as Record<string, unknown>
+  for (const key of ['Client', 'default', 'module.exports']) {
+    if (key in record) {
+      const found = pickClientCtor(record[key], depth + 1)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+function requireBases(): string[] {
+  const bases: string[] = []
+  if (typeof __filename === 'string' && __filename) bases.push(__filename)
+  try {
+    bases.push(join(homedir(), '.dsh', 'profiles', 'desktop', 'noop.js'))
+  } catch {
+    /* homedir unavailable */
+  }
+  bases.push(join(process.cwd(), 'noop.js'))
+  return bases
+}
+
+let clientCtorCache: ClientCtor | null = null
+
+async function ensureClientCtor(): Promise<ClientCtor> {
+  if (clientCtorCache) return clientCtorCache
+  const direct = pickClientCtor(ssh2ns) ?? pickClientCtor(ssh2Default)
+  if (direct) {
+    clientCtorCache = direct
+    return direct
+  }
+  for (const base of requireBases()) {
+    try {
+      const found = pickClientCtor(createRequire(base)('ssh2'))
+      if (found) {
+        clientCtorCache = found
+        return found
+      }
+    } catch {
+      /* try the next resolution base */
+    }
+  }
+  for (const specifier of ['ssh2/lib/index.js', 'ssh2/lib/client.js']) {
+    try {
+      const found = pickClientCtor(await import(specifier))
+      if (found) {
+        clientCtorCache = found
+        return found
+      }
+    } catch {
+      /* keep looking */
+    }
+  }
+  throw new DeployError(
+    'ssh2 interop unresolved: could not obtain the ssh2 Client constructor from this module loader.',
+    Codes.CONFIG,
+  )
+}
 
 const DEFAULT_EXCLUDES = [
   '.git', 'node_modules', '.next', 'dist', 'build', '.venv', 'venv',
@@ -20,6 +96,8 @@ export interface ExecOptions {
   cwd?: string
   env?: Record<string, string>
   signal?: AbortSignal
+  /** Live output tap, used to stream long builds into the progress ledger. */
+  onData?: (chunk: string, stream: 'stdout' | 'stderr') => void
 }
 
 export class SSHSession {
@@ -48,8 +126,9 @@ export class SSHSession {
       keepaliveInterval: 15000,
       keepaliveCountMax: 3,
     }
+    const ClientCtor = await ensureClientCtor()
     this.client = await new Promise<Client>((resolve, reject) => {
-      const client = new Client()
+      const client = new ClientCtor() as Client
       let settled = false
       const finish = (error?: Error, value?: Client): void => {
         if (settled) return
@@ -133,8 +212,16 @@ export class SSHSession {
           reject(err)
         }
         let code = -1
-        stream.on('data', (chunk: Buffer) => { stdout += chunk.toString() })
-        stream.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString() })
+        stream.on('data', (chunk: Buffer) => {
+          const text = chunk.toString()
+          stdout += text
+          options.onData?.(text, 'stdout')
+        })
+        stream.stderr.on('data', (chunk: Buffer) => {
+          const text = chunk.toString()
+          stderr += text
+          options.onData?.(text, 'stderr')
+        })
         stream.on('close', (exitCode: number | null) => {
           code = exitCode ?? -1
           if (!settled) {

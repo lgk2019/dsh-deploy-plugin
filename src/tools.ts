@@ -99,12 +99,19 @@ const PROJECT_PARAMS: Record<string, unknown> = {
   buildTimeout: int('Build timeout seconds'),
   healthTimeout: int('Health check budget seconds'),
   rollbackOnFailure: bool('Automatically roll back on failed deploy'),
+  buildOn: { type: 'string', enum: ['server', 'local'], description: 'Where to run install/build: server (default) or a sandbox on this machine before upload' },
+  sandboxExcludes: { type: 'array', items: { type: 'string' }, description: 'Extra glob names to skip when copying the local tree into the build sandbox' },
+  reportUpload: bool('Also upload the deployment report to <remotePath>/reports/ (default true)'),
   description: str('Notes'),
   tags: { type: 'array', items: { type: 'string' }, description: 'Tags' },
   enabled: bool('Include in batch operations'),
 }
 
-export function registerTools(ctx: Context, store: ConfigStore, engine: DeployEngine): void {
+export function registerTools(
+  ctx: Context, store: ConfigStore, engine: DeployEngine,
+  dashboard?: () => Record<string, unknown>,
+): void {
+  const dashboardInfo = (): Record<string, unknown> => (dashboard ? dashboard() : { enabled: false, started: false, url: '', hint: 'dashboard disabled (config.dashboardEnabled=false)' })
   ctx.tools.register(makeTool(
     'harness_deploy_status',
     'Check plugin status: data dir, encryption backend, counts of servers/projects/releases, and concurrency settings.',
@@ -231,10 +238,49 @@ export function registerTools(ctx: Context, store: ConfigStore, engine: DeployEn
   ))
 
   ctx.tools.register(makeTool(
-    'harness_deploy',
-    'One-click deploy: preflight, fetch code (git or upload), install, build, activate current symlink, start, health check, prune; automatic rollback on failure. Destructive: confirm with the user first.',
+    'harness_deploy_plan',
+    'Describe what a deploy would do BEFORE doing it, and return the questions to ask the operator (source mode when both localPath and repoUrl exist, build location, health check). Call this first, confirm with the user, then call harness_deploy.',
     { projectId: str('Project id', true) },
-    async (args, signal) => engine.deploy(String(args.projectId), signal),
+    async args => engine.deployPlan(String(args.projectId)),
+  ))
+
+  ctx.tools.register(makeTool(
+    'harness_deploy',
+    'One-click deploy: preflight, fetch code (upload local tree or clone repo), install, build (on the server, or in a local sandbox when buildOn=local), activate current symlink, start, health check, prune, write the deployment report; automatic rollback on failure. Pass mode when the project has both a localPath and a repoUrl. Destructive: confirm with the user first.',
+    {
+      projectId: str('Project id', true),
+      mode: { type: 'string', enum: ['upload', 'git'], description: 'Source mode: upload the local tree, or clone the remote repo. Required when the project configures both.' },
+    },
+    async (args, signal) => {
+      const mode = args.mode === undefined || args.mode === '' ? undefined : String(args.mode) as 'upload' | 'git'
+      if (mode && mode !== 'upload' && mode !== 'git') throw invalidArgs('Unsupported mode', { mode })
+      return engine.deploy(String(args.projectId), { mode, signal })
+    },
+  ))
+
+  ctx.tools.register(makeTool(
+    'harness_deploy_progress',
+    'Read live deploy progress: pass releaseId for one job (events + folded summary), or omit it for the most recent jobs. Use this to monitor a running deployment.',
+    { releaseId: str('Release id; omit for the recent job list'), limit: int('How many recent jobs to list', 20) },
+    async args => {
+      const releaseId = String(args.releaseId ?? '')
+      if (releaseId) return engine.progressOf(releaseId)
+      return engine.progressRecent(Number(args.limit ?? 20))
+    },
+  ))
+
+  ctx.tools.register(makeTool(
+    'harness_deploy_report',
+    'Read the Markdown deployment report of one release (server details, paths, commands, env keys, step timeline, failure detail).',
+    { projectId: str('Project id', true), releaseId: str('Release id', true) },
+    async args => engine.reportOf(String(args.projectId), String(args.releaseId)),
+  ))
+
+  ctx.tools.register(makeTool(
+    'harness_dashboard',
+    'Report the local Web dashboard address (progress, releases and reports) and how to open it.',
+    {},
+    async () => dashboardInfo(),
   ))
 
   ctx.tools.register(makeTool(

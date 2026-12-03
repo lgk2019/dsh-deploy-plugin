@@ -16,8 +16,8 @@
         "zh": "Harness 部署助手"
       },
       "description": {
-        "en": "Configure servers, deploy projects with one click, roll back on failure, and run daily operations from a Harness session. Passwords and env values are encrypted at rest.",
-        "zh": "在 Harness 会话中配置服务器、一键部署多项目、失败自动回滚，并完成日常运维。密码与环境变量加密落盘。"
+        "en": "Configure servers, deploy projects (local upload, git clone, or a local sandbox build) with one click, follow live progress, read a Markdown deployment report, roll back on failure, and run daily operations from a Harness session or the built-in dashboard. Passwords and env values are encrypted at rest.",
+        "zh": "在 Harness 会话或内置面板中配置服务器、一键部署（本机上传 / 远程仓库拉取 / 本机沙箱打包）、实时查看进度与部署报告、失败自动回滚，并完成日常运维。密码与环境变量加密落盘。"
       },
       "icon": "icons/dsh-deploy-plugin.svg",
       "versions": [

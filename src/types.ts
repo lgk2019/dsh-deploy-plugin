@@ -56,6 +56,12 @@ export interface ProjectConfig {
   buildTimeout: number
   healthTimeout: number
   rollbackOnFailure: boolean
+  /** Where install/build run: on the server after upload, or locally in a sandbox first. */
+  buildOn: 'server' | 'local'
+  /** Extra exclude patterns applied on top of the sandbox defaults. */
+  sandboxExcludes: string[]
+  /** Upload the generated report to <remotePath>/reports/<releaseId>.md. */
+  reportUpload: boolean
   description: string
   tags: string[]
   enabled: boolean
@@ -72,6 +78,12 @@ export interface ReleaseRecord {
   source: string
   status: 'building' | 'active' | 'failed' | 'rolled_back'
   previousRelease: string
+  /** Resolved deploy mode for this release: local upload or git pull. */
+  mode?: string
+  /** Where the artifact was built. */
+  buildOn?: string
+  /** Generated report path on the deploying machine. */
+  reportPath?: string
 }
 
 export interface StepResult {
@@ -145,6 +157,9 @@ export function projectFrom(raw: Partial<ProjectConfig>): ProjectConfig {
     buildTimeout: 600,
     healthTimeout: 60,
     rollbackOnFailure: true,
+    buildOn: 'server',
+    sandboxExcludes: [],
+    reportUpload: true,
     description: '',
     tags: [],
     enabled: true,

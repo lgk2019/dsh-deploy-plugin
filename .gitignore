@@ -2,3 +2,9 @@ node_modules/
 *.tgz
 *.log
 .DS_Store
+
+# local-only build aids and scratch work (absolute paths, not for publishing)
+tsconfig.local.json
+local-shims.d.ts
+_smoke/
+_probe/

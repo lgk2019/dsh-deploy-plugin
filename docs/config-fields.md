@@ -6,9 +6,12 @@
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `dataDir` | string | `~/.dsh-deploy-plugin` | 加密配置库、密钥与审计日志目录 |
+| `dataDir` | string | `~/.dsh-deploy-plugin` | 加密配置库、密钥、进度账本、报告与审计日志目录 |
 | `sshTimeout` | integer | 15 | SSH 连接超时秒数，1–300 |
 | `maxParallel` | integer | 4 | 批量操作并发上限，1–10 |
+| `dashboardEnabled` | boolean | true | 是否启动本地面板 HTTP 服务 |
+| `dashboardPort` | integer | 7317 | 面板起始端口，1024–65535；被占用时向后顺延最多 12 个端口 |
+| `dashboardBind` | string | `127.0.0.1` | 面板监听地址；改为 `0.0.0.0` 前请确认网络边界 |
 
 ## 服务器（`harness_configure_server`）
 
@@ -31,7 +34,7 @@
 | `id` | string | 是 | — | 项目唯一标识 |
 | `name` | string | 是 | — | 显示名称，≤80 字符 |
 | `serverId` | string | 是 | — | 必须引用已存在的服务器 |
-| `codeSource` | `git`\|`upload` | 否 | `git` | Git 拉取或本地目录上传 |
+| `codeSource` | `git`\|`upload` | 否 | `git` | Git 拉取或本地目录上传；与 `mode` 参数配合决定单次部署方式 |
 | `repoUrl` | string | git 时必填 | `""` | Git 仓库地址 |
 | `branch` | string | 否 | `main` | 分支或标签 |
 | `commit` | string | 否 | `""` | 固定提交号；留空取分支 HEAD |
@@ -57,6 +60,9 @@
 | `buildTimeout` | integer | 否 | 600 | 构建超时秒数 |
 | `healthTimeout` | integer | 否 | 60 | 健康检查预算秒数 |
 | `rollbackOnFailure` | boolean | 否 | `true` | 失败时自动回滚 |
+| `buildOn` | `server`\|`local` | 否 | `server` | 在哪构建：服务器上跑命令，或本机沙箱构建后只上传产物 |
+| `sandboxExcludes` | string[] | 否 | `[]` | 本机沙箱复制时额外排除的路径/文件名（支持 `*` 通配） |
+| `reportUpload` | boolean | 否 | `true` | 是否把部署报告额外上传到 `<remotePath>/reports/` |
 | `description` | string | 否 | `""` | 备注 |
 | `tags` | string[] | 否 | `[]` | 标签 |
 | `enabled` | boolean | 否 | `true` | 是否纳入批量操作 |
@@ -75,12 +81,23 @@
 | `interval` | integer | 5 | 重试间隔秒数 |
 | `command` | string | `""` | `type=command` 时在目标机执行的命令 |
 
+## 部署方式（`mode` 参数）
+
+`harness_deploy` 接受 `mode: "upload" | "git"`：
+
+- 项目只配了 `localPath` → 默认 `upload`。
+- 项目只配了 `repoUrl` → 默认 `git`。
+- 两者都配 → 必须显式传 `mode`；否则抛 `DSH_DEPLOY_VALIDATION`，先调 `harness_deploy_plan` 拿候选。
+
+`buildOn` 与 `mode` 正交：`mode` 决定源码从哪来，`buildOn` 决定命令在哪跑。
+
 ## 部署目录约定
 
 ```
 <remotePath>/
 ├── current -> releases/<release_id>   # 生效版本软链
-└── releases/<release_id>/             # 不可变版本目录
+├── releases/<release_id>/             # 不可变版本目录
+└── reports/<release_id>.md            # 部署报告（reportUpload=true 时上传）
 ```
 
 ## DeepSeek Harness 预设

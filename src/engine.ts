@@ -2,12 +2,24 @@
 
 import { posix } from 'node:path'
 import { DeployError, Codes } from './errors.ts'
+import { ARTIFACT_EXCLUDES, copyTree, createSandbox, isDirectory, removeSandbox, runLocal } from './local.ts'
+import type { ProgressLedger, ProgressType } from './progress.ts'
+import { renderReport, type ReportStore } from './report.ts'
 import { SSHSession } from './ssh.ts'
 import { newId, now, type ConfigStore } from './store.ts'
 import type {
   CommandResult, HealthCheckConfig, PluginConfig, ProjectConfig,
   ReleaseRecord, ServerConfig, StepResult,
 } from './types.ts'
+
+/** How the source code reaches the server: upload the local tree, or clone a repo. */
+export type DeployMode = 'upload' | 'git'
+
+export interface DeployOptions {
+  /** Explicit source mode; required when the project is configured for both. */
+  mode?: DeployMode
+  signal?: AbortSignal
+}
 
 function q(value: string): string {
   return `'${String(value).replace(/'/g, `'\\''`)}'`
@@ -24,10 +36,14 @@ function releaseId(): string {
 export class DeployEngine {
   private readonly store: ConfigStore
   private readonly config: PluginConfig
+  private readonly progress: ProgressLedger | null
+  private readonly reports: ReportStore | null
 
-  constructor(store: ConfigStore, config: PluginConfig) {
+  constructor(store: ConfigStore, config: PluginConfig, progress?: ProgressLedger, reports?: ReportStore) {
     this.store = store
     this.config = config
+    this.progress = progress ?? null
+    this.reports = reports ?? null
   }
 
   private resolve(project: ProjectConfig, releasePath: string): string {
@@ -124,20 +140,100 @@ export class DeployEngine {
     return step('health', false, '', `health check failed after ${check.retries + 1} attempts: ${last}`, (Date.now() - started) / 1000)
   }
 
-  private async preflight(session: SSHSession, project: ProjectConfig, signal?: AbortSignal): Promise<StepResult> {
+  /* ---------------------------------------------------------------- planning */
+
+  /**
+   * What a deploy would do, before it does it.
+   * Requirement: ask the operator how to deploy instead of silently guessing.
+   */
+  async deployPlan(projectId: string): Promise<Record<string, unknown>> {
+    const project = this.store.getProject(projectId)
+    const server = this.store.getServer(project.serverId)
+    const hasLocal = Boolean(project.localPath)
+    const hasGit = Boolean(project.repoUrl)
+    const options: { mode: DeployMode; label: string; detail: string }[] = []
+    if (hasLocal) options.push({ mode: 'upload', label: '上传本机代码', detail: project.localPath })
+    if (hasGit) options.push({ mode: 'git', label: '从远程仓库拉取', detail: `${project.repoUrl} @ ${project.branch || 'main'}${project.commit ? '#' + project.commit : ''}` })
+
+    const localReady = hasLocal ? await isDirectory(project.localPath) : false
+    const questions: string[] = []
+    if (options.length === 0) {
+      throw new DeployError('项目既没有配置 localPath 也没有配置 repoUrl，无法部署。', Codes.VALIDATION, { projectId })
+    }
+    if (options.length > 1) {
+      questions.push(`本次部署使用哪种源码方式？可选：${options.map(item => `${item.mode}（${item.label}）`).join(' / ')}`)
+    }
+    questions.push(`执行方式：${project.buildOn === 'local' ? '先在本机沙箱 install + build，只上传产物' : '把源码传到服务器后再 install + build'}。确认继续？`)
+
+    const notes: string[] = []
+    if (hasLocal && !localReady) notes.push(`localPath 不存在或不是目录：${project.localPath}`)
+    if (project.buildOn === 'local' && !hasLocal && !hasGit) notes.push('本机构建需要可用的源码')
+    if (project.buildOn === 'local' && !project.installCommand) notes.push('buildOn=local 但 installCommand 为空，本机不会安装依赖')
+    if (!project.healthCheck.enabled) notes.push('健康检查已关闭，部署成功判定只依赖进程退出码')
+
+    return {
+      projectId,
+      projectName: project.name || project.id,
+      server: { id: server.id, host: server.host, port: server.port, username: server.username, alias: server.alias },
+      remotePath: project.remotePath,
+      releaseRoot: this.releaseRoot(project),
+      options,
+      defaultMode: options[0].mode,
+      needsChoice: options.length > 1,
+      buildOn: project.buildOn,
+      buildLocation: project.buildOn === 'local' ? '本机沙箱' : '服务器',
+      installCommand: project.installCommand,
+      buildCommand: project.buildCommand,
+      startCommand: project.startCommand,
+      stopCommand: project.stopCommand,
+      healthCheck: { enabled: project.healthCheck.enabled, type: project.healthCheck.type, url: this.healthUrl(project), expectedStatus: project.healthCheck.expectedStatus },
+      keepReleases: project.keepReleases,
+      rollbackOnFailure: project.rollbackOnFailure,
+      envKeys: Object.keys(project.env).sort(),
+      questions,
+      notes,
+      next: `确认后调用 harness_deploy，参数 projectId="${projectId}"${options.length > 1 ? '、mode="upload"|"git"' : ''}`,
+    }
+  }
+
+  private resolveMode(project: ProjectConfig, requested?: DeployMode): DeployMode {
+    const hasLocal = Boolean(project.localPath)
+    const hasGit = Boolean(project.repoUrl)
+    if (requested) {
+      if (requested === 'upload' && !hasLocal) throw new DeployError('mode=upload 需要配置 localPath。', Codes.VALIDATION)
+      if (requested === 'git' && !hasGit) throw new DeployError('mode=git 需要配置 repoUrl。', Codes.VALIDATION)
+      return requested
+    }
+    if (hasLocal && hasGit) {
+      throw new DeployError(
+        '该项目同时配置了 localPath 与 repoUrl，必须先确认部署方式：请先调用 harness_deploy_plan，然后重新调用 harness_deploy 并传 mode="upload"（上传本机代码）或 mode="git"（拉取远程仓库）。',
+        Codes.VALIDATION, { projectId: project.id, options: ['upload', 'git'] },
+      )
+    }
+    if (hasLocal) return 'upload'
+    if (hasGit) return 'git'
+    throw new DeployError('项目没有可用的源码来源（localPath / repoUrl 均为空）。', Codes.VALIDATION, { projectId: project.id })
+  }
+
+  /* ------------------------------------------------------------- primitives */
+
+  private async preflight(session: SSHSession, project: ProjectConfig, mode: DeployMode, signal?: AbortSignal): Promise<StepResult> {
     const started = Date.now()
     const notes: string[] = []
     try {
       await session.execChecked(`mkdir -p ${q(project.remotePath)} && test -w ${q(project.remotePath)}`, { timeout: 20, signal })
       notes.push('remote path writable')
       await session.execChecked(`mkdir -p ${q(this.releaseRoot(project))}`, { timeout: 20, signal })
-      if (project.codeSource === 'git') {
+      if (mode === 'git') {
         await session.execChecked('command -v git >/dev/null', { timeout: 15, signal })
         notes.push('git available')
       }
+      const needsRemoteBuild = project.buildOn !== 'local'
       const runtime = project.installCommand.includes('pnpm') ? 'pnpm' : 'npm'
-      const result = await session.exec(`command -v ${runtime} >/dev/null && node --version`, { timeout: 20, signal })
-      notes.push(`node/runtime ${result.ok ? 'ok' : 'missing'}`)
+      const result = needsRemoteBuild
+        ? await session.exec(`command -v ${runtime} >/dev/null && node --version`, { timeout: 20, signal })
+        : await session.exec('node --version 2>/dev/null || echo "node not installed"', { timeout: 20, signal })
+      notes.push(needsRemoteBuild ? `node/runtime ${result.ok ? 'ok' : 'missing'}` : `remote build skipped (buildOn=local); node ${result.ok ? 'available' : 'missing'}`)
       const disk = await session.exec(`df -P ${q(project.remotePath)} | tail -1`, { timeout: 15, signal })
       notes.push(`disk: ${disk.stdout.trim()}`)
       return step('preflight', true, notes.join('; '), '', (Date.now() - started) / 1000)
@@ -156,26 +252,18 @@ export class DeployEngine {
     await session.execChecked(`ln -sfn ${q(target)} ${q(link)} && sync`, { timeout: 30 })
   }
 
-  private async fetch(session: SSHSession, project: ProjectConfig, releasePath: string, signal?: AbortSignal): Promise<StepResult> {
+  private async fetchGit(session: SSHSession, project: ProjectConfig, releasePath: string, signal?: AbortSignal): Promise<StepResult> {
     const started = Date.now()
-    try {
-      if (project.codeSource === 'git') {
-        const branch = q(project.branch || 'main')
-        const repo = q(project.repoUrl)
-        if (project.commit) {
-          await session.execChecked(`git clone --no-checkout --branch ${branch} ${repo} ${q(releasePath)}`, { timeout: project.stepTimeout, signal })
-          await session.execChecked(`git -C ${q(releasePath)} checkout ${q(project.commit)}`, { timeout: project.stepTimeout, signal })
-        } else {
-          await session.execChecked(`git clone --depth 1 --branch ${branch} ${repo} ${q(releasePath)}`, { timeout: project.stepTimeout, signal })
-        }
-        const head = await session.exec(`git -C ${q(releasePath)} rev-parse --short HEAD`, { timeout: 20, signal })
-        return step('fetch', true, `checkout ${head.stdout.trim() || project.branch}`, '', (Date.now() - started) / 1000)
-      }
-      const count = await session.uploadDir(project.localPath, releasePath)
-      return step('fetch', true, `uploaded ${count} files`, '', (Date.now() - started) / 1000)
-    } catch (error) {
-      return step('fetch', false, '', (error as Error).message, (Date.now() - started) / 1000)
+    const branch = q(project.branch || 'main')
+    const repo = q(project.repoUrl)
+    if (project.commit) {
+      await session.execChecked(`git clone --no-checkout --branch ${branch} ${repo} ${q(releasePath)}`, { timeout: project.stepTimeout, signal })
+      await session.execChecked(`git -C ${q(releasePath)} checkout ${q(project.commit)}`, { timeout: project.stepTimeout, signal })
+    } else {
+      await session.execChecked(`git clone --depth 1 --branch ${branch} ${repo} ${q(releasePath)}`, { timeout: project.stepTimeout, signal })
     }
+    const head = await session.exec(`git -C ${q(releasePath)} rev-parse --short HEAD`, { timeout: 20, signal })
+    return step('fetch', true, `checkout ${head.stdout.trim() || project.branch}`, '', (Date.now() - started) / 1000)
   }
 
   private async prune(session: SSHSession, project: ProjectConfig): Promise<string> {
@@ -195,87 +283,158 @@ export class DeployEngine {
     return removed.join(', ') || 'none'
   }
 
-  async deploy(projectId: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  /* ---------------------------------------------------------------- deploy */
+
+  async deploy(projectId: string, options: DeployOptions = {}): Promise<Record<string, unknown>> {
     const started = Date.now()
     const project = this.store.getProject(projectId)
-    const { session } = await this.session(project.serverId, signal)
+    const mode = this.resolveMode(project, options.mode)
+    const signal = options.signal
     const id = releaseId()
+    const buildOn = project.buildOn === 'local' ? 'local' : 'server'
+    const sink = this.progress
+    const track = (type: ProgressType, payload: Record<string, unknown> = {}): void => {
+      if (!sink) return
+      void sink.append({ releaseId: id, projectId, type, ...payload } as never)
+    }
+    const logTap = (chunk: string, stream: 'stdout' | 'stderr'): void => {
+      if (!sink) return
+      const text = stream === 'stderr' ? chunk : chunk
+      if (!text.trim()) return
+      void sink.append({ releaseId: id, projectId, type: 'log', message: text })
+    }
+
+    track('job', { status: 'running', message: `deploy ${project.name || projectId} via ${mode} (build on ${buildOn})` })
+
+    const { session, server } = await this.session(project.serverId, signal)
     const releasePath = posix.join(this.releaseRoot(project), id)
     const steps: StepResult[] = []
     let previous = ''
-    let release: ReleaseRecord = {
-      id, projectId, path: releasePath, createdAt: now(), commit: project.commit || project.branch,
-      source: project.codeSource, status: 'building', previousRelease: '',
+    let sandbox = ''
+    const release: ReleaseRecord = {
+      id, projectId, path: releasePath, createdAt: now(),
+      commit: mode === 'git' ? (project.commit || project.branch) : 'workspace',
+      source: mode, status: 'building', previousRelease: '', mode, buildOn,
     }
 
+    const push = (result: StepResult): StepResult => {
+      steps.push(result)
+      void sink?.append({ releaseId: id, projectId, type: 'step', step: result.step, ok: result.ok, duration: result.duration, output: (result.output || result.error || '').slice(-4000), message: result.ok ? '' : result.error.slice(-400) } as never)
+      return result
+    }
+
+    let failure = ''
+    let result: 'success' | 'failed' | 'rolled_back' = 'failed'
+    const rollback = { attempted: false, success: false, detail: '' }
+
     try {
-      steps.push(step('connect', true, 'ssh session established'))
-      const pre = await this.preflight(session, project, signal)
-      steps.push(pre)
+      push(step('connect', true, `ssh ${server.username}@${server.host} (mode=${mode}, buildOn=${buildOn})`))
+      const pre = push(await this.preflight(session, project, mode, signal))
       if (!pre.ok) throw new DeployError(pre.error, Codes.CONNECTION)
       previous = await this.currentTarget(session, project)
       release.previousRelease = previous ? posix.basename(previous) : ''
+      // Persist the in-flight release so a crash still leaves a record and the panel can show it.
+      await this.store.saveRelease({ ...release })
+      track('job', { status: 'running', message: `release ${id} started`, data: { releasePath, previousRelease: release.previousRelease } })
 
-      const fetched = await this.fetch(session, project, releasePath, signal)
-      steps.push(fetched)
-      if (!fetched.ok) throw new DeployError(fetched.error, Codes.COMMAND)
+      const env = Object.fromEntries(Object.entries(project.env).map(([k, v]) => [k, String(v)]))
+      const localEnv = { ...env }
+
+      if (buildOn === 'local') {
+        /* ---- sandbox build on this machine, upload only the artifacts ---- */
+        const sandboxStep = Date.now()
+        sandbox = await createSandbox(id)
+        if (mode === 'upload') {
+          if (!project.localPath) throw new DeployError('mode=upload 需要 localPath。', Codes.VALIDATION)
+          const copied = await copyTree(project.localPath, sandbox, project.sandboxExcludes || [])
+          push(step('sandbox', true, `copied ${copied} entries to ${sandbox}`, '', (Date.now() - sandboxStep) / 1000))
+        } else {
+          const clone = await runLocal(
+            `git clone --depth 1 --branch ${project.branch || 'main'} ${project.repoUrl} .`,
+            { cwd: sandbox, timeout: project.stepTimeout * 1000, signal, onChunk: logTap },
+          )
+          push(step('sandbox', clone.ok, clone.stdout.slice(-1000), clone.ok ? '' : clone.stderr.slice(-2000), clone.duration))
+          if (!clone.ok) throw new DeployError(`sandbox clone failed: ${clone.stderr.slice(-800)}`, Codes.COMMAND)
+        }
+
+        if (project.installCommand) {
+          const install = await runLocal(project.installCommand, {
+            cwd: sandbox, env: localEnv, timeout: project.installTimeout * 1000, signal, onChunk: logTap,
+          })
+          push(step('install', install.ok, install.stdout.slice(-1500), install.ok ? '' : install.stderr.slice(-3000), install.duration))
+          if (!install.ok) throw new DeployError(`本机 install 失败：${install.stderr.slice(-1200)}`, Codes.DEPLOY)
+        }
+
+        if (project.buildCommand) {
+          const build = await runLocal(project.buildCommand, {
+            cwd: sandbox, env: localEnv, timeout: project.buildTimeout * 1000, signal, onChunk: logTap,
+          })
+          push(step('build', build.ok, build.stdout.slice(-1500), build.ok ? '' : build.stderr.slice(-3000), build.duration))
+          if (!build.ok) throw new DeployError(`本机 build 失败：${build.stderr.slice(-1200)}`, Codes.DEPLOY)
+        }
+
+        const uploadStarted = Date.now()
+        const uploaded = await session.uploadDir(sandbox, releasePath, ARTIFACT_EXCLUDES)
+        push(step('upload', true, `uploaded ${uploaded} artifacts`, '', (Date.now() - uploadStarted) / 1000))
+      } else {
+        /* ---- build on the server, as before ---- */
+        const fetched = project.codeSource === 'git' || mode === 'git'
+          ? push(await this.fetchGit(session, project, releasePath, signal))
+          : push(step('fetch', true, `uploaded ${await session.uploadDir(project.localPath, releasePath)} files`))
+        if (!fetched.ok) throw new DeployError(fetched.error, Codes.COMMAND)
+
+        const workdir = this.resolve(project, releasePath)
+
+        if (project.preDeployCommand) {
+          const preDeploy = await session.exec(project.preDeployCommand, { timeout: project.stepTimeout, cwd: workdir, env, signal, onData: logTap })
+          push(step('pre_deploy', preDeploy.ok, preDeploy.stdout.slice(-1500), preDeploy.ok ? '' : preDeploy.stderr.slice(-1500), preDeploy.duration))
+          if (!preDeploy.ok) throw new DeployError('pre_deploy_command failed', Codes.DEPLOY)
+        }
+
+        const install = await session.exec(project.installCommand, { timeout: project.installTimeout, cwd: workdir, env, signal, onData: logTap })
+        push(step('install', install.ok, install.stdout.slice(-2000), install.ok ? '' : install.stderr.slice(-3000), install.duration))
+        if (!install.ok) throw new DeployError(`install failed: ${install.stderr.slice(-1200)}`, Codes.DEPLOY)
+
+        if (project.buildCommand) {
+          const build = await session.exec(project.buildCommand, { timeout: project.buildTimeout, cwd: workdir, env, signal, onData: logTap })
+          push(step('build', build.ok, build.stdout.slice(-2000), build.ok ? '' : build.stderr.slice(-3000), build.duration))
+          if (!build.ok) throw new DeployError(`build failed: ${build.stderr.slice(-1200)}`, Codes.DEPLOY)
+        }
+      }
 
       const workdir = this.resolve(project, releasePath)
-      const env = Object.fromEntries(Object.entries(project.env).map(([k, v]) => [k, String(v)]))
-
-      if (project.preDeployCommand) {
-        const result = await session.exec(project.preDeployCommand, { timeout: project.stepTimeout, cwd: workdir, env, signal })
-        steps.push(step('pre_deploy', result.ok, result.stdout.slice(-1500), result.ok ? '' : result.stderr.slice(-1500), result.duration))
-        if (!result.ok) throw new DeployError('pre_deploy_command failed', Codes.DEPLOY)
-      }
-
-      const install = await session.exec(project.installCommand, { timeout: project.installTimeout, cwd: workdir, env, signal })
-      steps.push(step('install', install.ok, install.stdout.slice(-2000), install.ok ? '' : install.stderr.slice(-2000), install.duration))
-      if (!install.ok) throw new DeployError(`install failed: ${install.stderr.slice(-1200)}`, Codes.DEPLOY)
-
-      if (project.buildCommand) {
-        const build = await session.exec(project.buildCommand, { timeout: project.buildTimeout, cwd: workdir, env, signal })
-        steps.push(step('build', build.ok, build.stdout.slice(-2000), build.ok ? '' : build.stderr.slice(-2000), build.duration))
-        if (!build.ok) throw new DeployError(`build failed: ${build.stderr.slice(-1200)}`, Codes.DEPLOY)
-      }
-
-      if (project.postDeployCommand) {
-        const post = await session.exec(project.postDeployCommand, { timeout: project.stepTimeout, cwd: workdir, env, signal })
-        steps.push(step('post_deploy', post.ok, post.stdout.slice(-1500), post.ok ? '' : post.stderr.slice(-1500), post.duration))
+      if (buildOn === 'local' && project.postDeployCommand) {
+        const post = await session.exec(project.postDeployCommand, { timeout: project.stepTimeout, cwd: workdir, env, signal, onData: logTap })
+        push(step('post_deploy', post.ok, post.stdout.slice(-1500), post.ok ? '' : post.stderr.slice(-1500), post.duration))
         if (!post.ok) throw new DeployError('post_deploy_command failed', Codes.DEPLOY)
       }
 
       const stop = this.serviceCommand(project, 'stop')
       if (stop) {
-        const result = await session.exec(stop, { timeout: project.stepTimeout, signal })
-        steps.push(step('stop_old', true, result.stdout.slice(-800), '', result.duration))
+        const stopped = await session.exec(stop, { timeout: project.stepTimeout, signal, onData: logTap })
+        push(step('stop_old', stopped.ok, stopped.stdout.slice(-800), stopped.ok ? '' : stopped.stderr.slice(-800), stopped.duration))
       }
       await this.switch(session, project, releasePath)
-      steps.push(step('activate', true, `current -> ${id}`))
+      push(step('activate', true, `current -> ${id}`))
       release.status = 'active'
-      await this.store.saveRelease(release)
+      await this.store.saveRelease({ ...release })
 
       const start = this.serviceCommand(project, 'start')
       if (start) {
-        const result = await session.exec(start, { timeout: project.stepTimeout, env, signal })
-        steps.push(step('start', result.ok, result.stdout.slice(-1500), result.ok ? '' : result.stderr.slice(-1500), result.duration))
-        if (!result.ok) throw new DeployError(`start failed: ${result.stderr.slice(-1200)}`, Codes.DEPLOY)
+        const started2 = await session.exec(start, { timeout: project.stepTimeout, env, signal, onData: logTap })
+        push(step('start', started2.ok, started2.stdout.slice(-1500), started2.ok ? '' : started2.stderr.slice(-1500), started2.duration))
+        if (!started2.ok) throw new DeployError(`start failed: ${started2.stderr.slice(-1200)}`, Codes.DEPLOY)
       }
 
-      const health = await this.runHealthCheck(session, project, signal)
-      steps.push(health)
+      const health = push(await this.runHealthCheck(session, project, signal))
       if (!health.ok) throw new DeployError(health.error, Codes.DEPLOY)
 
       const pruned = await this.prune(session, project)
-      steps.push(step('prune', true, `removed: ${pruned}`))
-      await this.store.audit('deploy', projectId, 'success', { release: id, durationMs: Date.now() - started })
-      return {
-        success: true, projectId, releaseId: id, releasePath, previousRelease: release.previousRelease,
-        duration: (Date.now() - started) / 1000, steps: steps.map(s => ({ ...s })),
-      }
+      push(step('prune', true, `removed: ${pruned}`))
+      result = 'success'
+      await this.store.audit('deploy', projectId, 'success', { release: id, mode, buildOn, durationMs: Date.now() - started })
     } catch (error) {
-      const message = (error as Error).message
-      const rollback = { attempted: false, success: false, detail: '' }
+      failure = (error as Error).message
       if (project.rollbackOnFailure && previous) {
         rollback.attempted = true
         try {
@@ -288,20 +447,55 @@ export class DeployEngine {
           rollback.success = health.ok
           rollback.detail = health.output || health.error
           release.status = 'rolled_back'
+          result = 'rolled_back'
         } catch (rollbackError) {
           rollback.detail = (rollbackError as Error).message
         }
       } else {
         release.status = 'failed'
       }
-      await this.store.saveRelease(release)
-      await this.store.audit('deploy', projectId, 'failed', { release: id, rollback, error: message.slice(1000) }, message.slice(500))
-      return {
-        success: false, projectId, releaseId: id, error: message, rollback,
-        duration: (Date.now() - started) / 1000, steps: steps.map(s => ({ ...s })),
-      }
+      await this.store.saveRelease({ ...release })
+      await this.store.audit('deploy', projectId, 'failed', { release: id, mode, buildOn, rollback, error: failure.slice(1000) }, failure.slice(500))
     } finally {
+      if (sandbox) await removeSandbox(sandbox)
       session.close()
+    }
+
+    /* ------------------------------------------------------------- report */
+    const duration = (Date.now() - started) / 1000
+    let reportPath = ''
+    if (this.reports) {
+      try {
+        const markdown = renderReport({ project, server, release, steps, result, duration, error: failure, mode, buildOn })
+        reportPath = await this.reports.save(projectId, id, markdown)
+        if (project.reportUpload) {
+          try {
+            const target = posix.join(project.remotePath.replace(/\/$/, ''), 'reports', `${id}.md`)
+            const session = new SSHSession(server)
+            await session.connect()
+            try {
+              await session.writeFile(target, markdown, 0o644)
+            } finally {
+              session.close()
+            }
+          } catch {
+            /* uploading the report is best effort */
+          }
+        }
+      } catch {
+        /* report generation is best effort */
+      }
+    }
+    release.reportPath = reportPath
+    await this.store.saveRelease({ ...release })
+    track('done', { status: result, ok: result === 'success', message: failure || 'ok', data: { reportPath, duration } })
+
+    return {
+      success: result === 'success',
+      projectId, releaseId: id, releasePath, mode, buildOn,
+      previousRelease: release.previousRelease,
+      status: result, error: failure, rollback, reportPath,
+      duration, steps: steps.map(row => ({ ...row })),
     }
   }
 
@@ -412,6 +606,26 @@ export class DeployEngine {
     }
   }
 
+  /** Progress snapshots for the panel; falls back to an empty list when disabled. */
+  async progressOf(releaseId: string): Promise<Record<string, unknown>> {
+    if (!this.progress) return { releaseId, events: [], summary: null }
+    return {
+      releaseId,
+      events: await this.progress.read(releaseId),
+      summary: await this.progress.summarize(releaseId),
+    }
+  }
+
+  async progressRecent(limit: number): Promise<Record<string, unknown>> {
+    if (!this.progress) return { jobs: [] }
+    return { jobs: await this.progress.recent(limit) }
+  }
+
+  async reportOf(projectId: string, releaseId: string): Promise<Record<string, unknown>> {
+    if (!this.reports) return { projectId, releaseId, markdown: null }
+    return { projectId, releaseId, markdown: await this.reports.read(projectId, releaseId) }
+  }
+
   async batch(
     operation: 'deploy' | 'start' | 'stop' | 'restart' | 'status' | 'health' | 'logs',
     projectIds: string[], parallel: number, continueOnError: boolean, signal?: AbortSignal,
@@ -428,7 +642,7 @@ export class DeployEngine {
         const started = Date.now()
         try {
           let result: Record<string, unknown>
-          if (operation === 'deploy') result = await this.deploy(id, signal)
+          if (operation === 'deploy') result = await this.deploy(id, { signal })
           else if (operation === 'logs') result = await this.readLogs(id, 50, 'auto', signal)
           else result = await this.serviceControl(id, operation, signal)
           results.push({ projectId: id, success: Boolean(result.success), detail: JSON.stringify(result).slice(0, 300), duration: (Date.now() - started) / 1000 })
