@@ -205,7 +205,9 @@ window.__ModuleLoader__.load({
 .dp td{padding:7px 14px;border-bottom:1px solid var(--line);vertical-align:top}
 .dp tr:last-child td{border-bottom:0}
 .dp td.mono,.dp .mono{font-family:Consolas,ui-monospace,monospace;font-size:11.5px;color:var(--dim)}
-.dp td.doc-name{max-width:272px;white-space:normal;word-break:break-word;line-height:1.35}
+.dp td.doc-name{width:260px;white-space:normal;word-break:break-word;line-height:1.35}
+.dp td.doc-proj,.dp td.doc-ver{width:104px;white-space:normal;word-break:break-all;font-size:11.5px;line-height:1.3}
+.dp td.doc-size{white-space:nowrap}
 .dp td.doc-acts{white-space:nowrap;text-align:right}
 .dp td.doc-acts a{margin-left:8px;color:var(--acc);text-decoration:none}
 .dp .badge{display:inline-block;border-radius:10px;padding:0 8px;font-size:11px;border:1px solid var(--line)}
@@ -213,10 +215,10 @@ window.__ModuleLoader__.load({
 .dp .badge.bad{color:#ff5c5c;border-color:#ff5c5c}
 .dp .card h2{display:flex;align-items:center;gap:8px}
 .dp .card h2 .sp{flex:1}
-.dp .split{display:flex;gap:14px;align-items:flex-start}
+.dp .split{display:flex;flex-wrap:nowrap;gap:14px;align-items:flex-start}
 .dp .split>.card{flex:1 1 0;min-width:0;margin-bottom:0}
 .dp .split table{font-size:11.5px}
-.dp .split td.doc-name{width:auto;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dp .split td.doc-name{width:auto;max-width:150px}
 .dp .empty{color:var(--dim);text-align:center;padding:22px}
 .dp .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
 .dp .kv{display:grid;grid-template-columns:96px 1fr;gap:4px 10px;font-size:12px}
@@ -381,9 +383,9 @@ window.__ModuleLoader__.load({
             h('td', { className: 'doc-name', title: row.title || row.releaseId },
               (row.title || row.releaseId) + (row.kind === 'permissions' ? ' 权限' : '')),
             h('td', { className: 'mono' }, String(row.updatedAt || '').slice(0, 19).replace('T', ' ')),
-            h('td', null, row.projectId),
-            h('td', { className: 'mono' }, row.releaseId),
-            h('td', null, Math.max(1, Math.round((row.size || 0) / 1024)) + ' KB'),
+            h('td', { className: 'doc-proj' }, row.projectId),
+            h('td', { className: 'doc-ver mono' }, row.releaseId),
+            h('td', { className: 'doc-size muted' }, Math.max(1, Math.round((row.size || 0) / 1024)) + ' KB'),
             h('td', { className: 'doc-acts' },
               h('button', { className: 'sm', onClick: () => props.onView(row) }, props.t.view),
               h('a', {
