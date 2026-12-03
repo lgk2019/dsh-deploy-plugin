@@ -14,7 +14,7 @@
 
 ## 环境要求
 
-- DeepSeek Harness（Cordis 插件体系，已在创建时对齐 alpha 依赖：cordis `~4.2.0-alpha.2`、dsh-tools `0.2.3-alpha.3`）
+- DeepSeek Harness `>=0.2.2-rc.5 <0.3.0`（同时兼容 `0.2.2-rc.5` 与 `0.2.3-alpha.x` 系列；v1.0.1 起已对齐 rc.5 依赖：cordis `~4.1.0`、dsh-tools `0.2.2-rc.5`）
 - Node.js `^22.19.0` 或 `>=24`
 - 本机 `npm install`（首次）与目标服务器开启 SSH 密码登录
 
@@ -77,7 +77,7 @@ https://raw.githubusercontent.com/lgk2019/dsh-deploy-plugin/main/site/index.json
 
 ### 发布与更新（维护者）
 
-本仓库已是可分发 bundle：`package.json` 声明 `dsh.bundle.patch` 指向 `cordis.patch.yml`，`engines.dsh` 限定 `>=0.2.3-alpha.3 <0.3.0`，dsh 共享包放在 `peerDependencies`，编译产物 `lib/` 随仓库提交（git 安装不跑 build）。
+本仓库已是可分发 bundle：`package.json` 声明 `dsh.bundle.patch` 指向 `cordis.patch.yml`，`engines.dsh` 为 `>=0.2.2-rc.5 <0.3.0 || >=0.2.3-alpha.3 <0.3.0`（覆盖 rc.5 与 alpha 两条版本线），dsh 共享包放在 `peerDependencies`，编译产物 `lib/` 随仓库提交（git 安装不跑 build）。
 
 更新源码后需重新编译并提交产物：
 

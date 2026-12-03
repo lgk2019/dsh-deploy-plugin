@@ -22,15 +22,15 @@
       "icon": "icons/dsh-deploy-plugin.svg",
       "versions": [
         {
-          "version": "1.0.0",
-          "publishTimestamp": 1796275877,
+          "version": "1.0.1",
+          "publishTimestamp": 1796277287,
           "source": {
             "type": "git",
             "url": "https://github.com/lgk2019/dsh-deploy-plugin",
             "commit": "1de22f9f84f212a5439d810e2f82d2b4c6c58b71"
           },
           "engines": {
-            "dsh": ">=0.2.3-alpha.3 <0.3.0"
+            "dsh": ">=0.2.2-rc.5 <0.3.0 || >=0.2.3-alpha.3 <0.3.0"
           }
         }
       ],

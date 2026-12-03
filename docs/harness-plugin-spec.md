@@ -2,7 +2,11 @@
 
 本文整理一套可复用的 **DeepSeek Harness 插件规范**：插件是什么、如何声明、如何注册工具、如何接受配置、如何被本地加载，以及错误与安全的约定。内容来自 Harness 官方仓库文档与已发布包的 `.d.ts`，并以本插件 `dsh-deploy-plugin` 作为参考实现。
 
-> 适用版本：Harness v0.2.3-alpha 系列（Cordis `~4.2.0-alpha.2`、dsh-tools `0.2.3-alpha.3`）。预览版迭代快，升级后需重新跑 `tsc --noEmit` 与加载验证。
+> 适用版本：Harness `>=0.2.2-rc.5 <0.3.0` 与 `0.2.3-alpha.x` 两条版本线均验证通过。依赖需与目标版本对齐：
+> - rc.5 线：Cordis `~4.1.0`、schemastery `~3.19.0`、dsh-tools/dsh-error `0.2.2-rc.5`
+> - alpha 线：Cordis `~4.2.0-alpha.2`、schemastery `~3.20.0-alpha.2`、dsh-tools/dsh-error `0.2.3-alpha.3`
+>
+> 两条线的 `defineTool`、`HarnessError`、`ctx.tools.register` API 契约一致，源码无需分支；只需让 `engines.dsh` 覆盖目标范围（`>=0.2.2-rc.5 <0.3.0 || >=0.2.3-alpha.3 <0.3.0`），并重跑 `tsc --noEmit` 与加载验证。预览版迭代快，升级后务必重新验证。
 
 ---
 
@@ -56,13 +60,13 @@ my-plugin/
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
-  "engines": { "node": ">=22.19.0" },
-  "dependencies": {
-    "@deepseek-ai/cordis": "~4.2.0-alpha.2",
-    "@deepseek-ai/dsh-tools": "0.2.3-alpha.3",
-    "@deepseek-ai/schemastery": "~3.20.0-alpha.2",
-    "@deepseek-ai/dsh-error": "0.2.3-alpha.3"
-  }
+  "engines": { "node": ">=22.19.0", "dsh": ">=0.2.2-rc.5 <0.3.0 || >=0.2.3-alpha.3 <0.3.0" },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.1.0 <5.0.0",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5 <0.3.0",
+    "@deepseek-ai/schemastery": ">=3.19.0 <4.0.0",
+    "@deepseek-ai/dsh-error": ">=0.2.2-rc.5 <0.3.0"
+  },
 }
 ```
 
@@ -229,7 +233,7 @@ pnpm dsh web --patch ./path/to/dsh-deploy-plugin/cordis.yml
 {
   "main": "lib/index.js",
   "files": ["lib", "cordis.patch.yml", "README.md"],
-  "engines": { "node": ">=22.19.0", "dsh": ">=0.2.3-alpha.3 <0.3.0" },
+  "engines": { "node": ">=22.19.0", "dsh": ">=0.2.2-rc.5 <0.3.0 || >=0.2.3-alpha.3 <0.3.0" },
   "scripts": { "build": "tsc -p tsconfig.build.json", "prepack": "npm run build" },
   "dependencies": { "ssh2": "^1.17.0" },
   "peerDependencies": { "@deepseek-ai/cordis": "...", "@deepseek-ai/dsh-tools": "..." },
